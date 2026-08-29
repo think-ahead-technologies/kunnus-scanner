@@ -18,30 +18,63 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/scan"
 )
 
-// Request is one SBOM generation. Every field is plain data or a port, so the
-// use case runs from a CLI, a test, or any future front end alike.
+// Service is the use case with its driven ports bound. The zero value works
+// and uses the production adapters, so a caller wanting the real thing need
+// not name them; New is the same thing said explicitly.
+type Service struct {
+	Scanner Scanner
+	Encoder Encoder
+}
+
+// New returns a Service wired to the production adapters.
+func New() Service {
+	return Service{Scanner: scan.Scanner{}, Encoder: sbom.Encoder{}}
+}
+
+// scanner returns the bound scanner, defaulting to the production adapter.
+func (s Service) scanner() Scanner {
+	if s.Scanner != nil {
+		return s.Scanner
+	}
+	return scan.Scanner{}
+}
+
+// encoder returns the bound encoder, defaulting to the production adapter.
+func (s Service) encoder() Encoder {
+	if s.Encoder != nil {
+		return s.Encoder
+	}
+	return sbom.Encoder{}
+}
+
+// Request is one SBOM generation, described in full. Every field is plain
+// data or a port: nothing here knows where the values came from, which is
+// what lets the use case run from a CLI, a test, or any future front end.
 type Request struct {
 	// Mode is the scan flavour to plan with (repo, os, container). Required.
 	Mode mode.Mode
 
-	// Target is a filesystem path, or an image reference for container mode.
+	// Target is what to scan: a filesystem path for the path-based modes, an
+	// image reference for container.
 	Target string
 
 	// Overrides are the user's adjustments to what auto-detection chose.
 	Overrides mode.Overrides
 
-	// ComponentID and ComponentVersion override the identity the mode derived.
-	// They key the serial series and the root component both, so the two
-	// cannot disagree.
+	// ComponentID and ComponentVersion refine the identity the mode derived
+	// from the target. Non-empty values win, and they key the serial-number
+	// series as well as the SBOM's root component, so the two cannot disagree.
 	ComponentID      string
 	ComponentVersion string
 
-	// Author is the entity operating the scanner. Zero falls back to the
-	// kunnus creator identity, with a warning.
+	// Author is the entity operating the scanner (CISA's SBOM Author element).
+	// The zero value falls back to the kunnus creator identity, with a warning:
+	// the scanner cannot know who runs it.
 	Author bom.Author
 
-	// SerialNumber overrides serial derivation, bare or urn:uuid. Validated
-	// before the scan runs.
+	// SerialNumber is an explicit serialNumber override, bare or urn:uuid. It
+	// is validated before the scan runs, so a malformed value fails fast rather
+	// than after the expensive half of the work.
 	SerialNumber string
 
 	// MaxFileSize is the per-file read cap passed to the scan; 0 means the
@@ -52,26 +85,32 @@ type Request struct {
 	Timeout time.Duration
 
 	// Now and NewSerial are the encoder's clock and identity-less serial
-	// source. Nil means the real ones.
+	// source. Nil means the real ones; a caller pins them to make a document
+	// reproducible.
 	Now       func() time.Time
 	NewSerial func() string
 }
 
-// Result reports what a completed generation produced beyond the document. A
-// non-empty FailedPlugins means the SBOM was written but some extractors
-// failed; the caller decides what that is worth.
+// Result reports what a completed generation produced beyond the document
+// itself. A non-empty FailedPlugins means the scan finished and the SBOM was
+// written, but some extractors failed — the caller decides what that is worth
+// (the CLI turns it into a non-zero exit).
 type Result struct {
 	FailedPlugins []string
 }
 
 // GenerateSBOM plans the scan described by req, runs it, and writes the
-// CycloneDX document to out. It errors only when no usable document was
-// produced; a scan whose extractors partly failed still writes, and names them
-// in Result.FailedPlugins.
+// CycloneDX document to out.
 //
-// A failure partway through encoding can leave bytes on out, so callers writing
-// somewhere durable should stage through a sink they can abort (internal/command).
-func GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, error) {
+// It returns an error only when no usable document was produced. A scan that
+// completed with some extractors failing is a success here: the document is
+// written and the failures are named in Result.FailedPlugins.
+//
+// Nothing is written to out unless encoding succeeds — but a failure partway
+// through encoding can still have written bytes, so callers writing to a
+// durable destination should stage through a sink they can abort (see
+// internal/command).
+func (s Service) GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, error) {
 	if req.Mode == nil {
 		return nil, errors.New("no scan mode set on the request")
 	}
@@ -89,8 +128,9 @@ func GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, err
 		return nil, &InvalidRequestError{Field: "Timeout", Err: fmt.Errorf("must not be negative, got %s", req.Timeout)}
 	}
 
-	// The scanner cannot know who operates it: unset, the document records the
-	// kunnus identity, which is a placeholder for everyone else. Say so.
+	// The scanner cannot know who operates it: unset, the document falls back
+	// to the kunnus creator identity — correct when think-ahead runs the scan,
+	// a placeholder for everyone else. Say so instead of guessing silently.
 	if req.Author.IsZero() {
 		slog.Warn("no author given; recording Kunnus as SBOM author — pass --author \"Name <email>\" to name your organization")
 	}
@@ -127,7 +167,7 @@ func GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, err
 		}
 		plan = p
 		planMu.Unlock()
-		result, err = runPlan(ctx, p, scan.WithMaxFileSize(req.MaxFileSize))
+		result, err = s.runPlan(ctx, p, scan.WithMaxFileSize(req.MaxFileSize))
 		if err != nil {
 			return fmt.Errorf("run %s scan: %w", req.Mode.Name(), err)
 		}
@@ -137,8 +177,9 @@ func GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, err
 		return nil, err
 	}
 
-	// Most digests come from planning; a mode whose digests depend on scan
-	// output supplies a post-scan hook. Merge so the encoder sees one map.
+	// Most digests are harvested during planning (plan.Hashes); a mode whose
+	// digests depend on scan output (container apk checksums) supplies a
+	// post-scan recovery hook instead. Merge the two so the encoder sees one map.
 	hashMap := plan.Hashes
 	if plan.PostScanHashes != nil {
 		hashMap = mergeHashMaps(hashMap, plan.PostScanHashes(result.Inventory))
@@ -156,7 +197,7 @@ func GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, err
 		component.Version = req.ComponentVersion
 	}
 
-	err = sbom.Encode(out, sbom.Options{
+	err = s.encoder().Encode(out, sbom.Options{
 		Inventory: result.Inventory,
 		Component: component,
 		Series: bom.Series{
@@ -165,15 +206,15 @@ func GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, err
 			Version: component.Version,
 			Serial:  serial,
 		},
-		Lifecycle:  plan.Lifecycle,
-		Author:     req.Author,
-		Hashes:     hashMap,
-		Licenses:   plan.Licenses,
-		Graph:      plan.Graph,
-		Extras:     plan.ExtraComponents,
-		OwnedFiles: plan.OwnedFiles,
-		Now:        req.Now,
-		NewSerial:  req.NewSerial,
+		Lifecycle: plan.Lifecycle,
+		Author:    req.Author,
+		Hashes:    hashMap,
+		Licenses:  plan.Licenses,
+		Graph:     plan.Graph,
+		Extras:    plan.ExtraComponents,
+		Owned:     plan.OwnedFiles,
+		Now:       req.Now,
+		NewSerial: req.NewSerial,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode sbom: %w", err)
@@ -197,11 +238,11 @@ func closePlan(plan *mode.Plan) {
 // runPlan dispatches to the matching scalibr scan: a container scan when the
 // mode opened an image, otherwise a filesystem scan over the configured scan
 // roots. Keeping the branch here lets internal/scan stay free of mode types.
-func runPlan(ctx context.Context, plan *mode.Plan, opts ...scan.Option) (*scan.Result, error) {
+func (s Service) runPlan(ctx context.Context, plan *mode.Plan, opts ...scan.Option) (*scan.Result, error) {
 	if plan.Image != nil {
-		return scan.RunContainer(ctx, plan.Image, plan.Config, opts...)
+		return s.scanner().RunContainer(ctx, plan.Image, plan.Config, opts...)
 	}
-	return scan.Run(ctx, plan.Config, opts...)
+	return s.scanner().Run(ctx, plan.Config, opts...)
 }
 
 // errScanTimeout marks a scan abandoned by the request's timeout.
@@ -215,8 +256,8 @@ var errScanTimeout = errors.New("scan timed out")
 // and registry pulls. Not every step does — a planning-time walk or a read
 // blocked in the kernel never looks at a context — so fn runs on its own
 // goroutine and is abandoned at the deadline rather than awaited. That is
-// safe in a one-shot CLI: nothing has been written yet (encoding happens only
-// after fn returns), and the process exits right after this error.
+// safe in a one-shot process: nothing has been written yet (encoding happens
+// only after fn returns), and the process exits right after this error.
 func withTimeout(ctx context.Context, d time.Duration, fn func(context.Context) error) error {
 	if d <= 0 {
 		return fn(ctx)
@@ -243,7 +284,8 @@ func withTimeout(ctx context.Context, d time.Duration, fn func(context.Context) 
 	}
 }
 
-// mergeHashMaps folds extra into base, tolerating nil on either side.
+// mergeHashMaps folds extra into base, tolerating nil on either side, and
+// returns the combined map.
 func mergeHashMaps(base, extra hashes.Map) hashes.Map {
 	if len(extra) == 0 {
 		return base
