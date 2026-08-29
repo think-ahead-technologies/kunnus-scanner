@@ -62,7 +62,7 @@ func Encode(out io.Writer, opts Options) error {
 	// within their own PURL) and before every later stage: drop binary-classifier
 	// pkg:generic twins of OS-managed packages so enrichment, CPEs and the dep
 	// graph never see the redundant components.
-	suppressOSManagedBinaries(cdxBom, opts.Owned)
+	suppressOSManagedBinaries(cdxBom, opts.OwnedFiles)
 	// python/pyprojecttoml emits the scanned project itself as a component —
 	// the same identity as the root metadata.component — so drop it here,
 	// before suppressResolvedDeclarations, which would otherwise treat the
