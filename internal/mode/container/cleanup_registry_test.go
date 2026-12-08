@@ -60,8 +60,9 @@ func writeTarball(t *testing.T, img v1.Image) string {
 	return p
 }
 
-// TestPlan_CloseRemovesImageBlob: the unpacked image blob scalibr stages in $TMPDIR must be released by the
-// plan's Close hook, not left to a garbage-collection finaliser.
+// TestPlan_CloseRemovesImageBlob: the unpacked image blob scalibr stages in
+// $TMPDIR must be released by the plan's Close hook, not left to a
+// garbage-collection finaliser.
 func TestPlan_CloseRemovesImageBlob(t *testing.T) {
 	tarPath := writeTarball(t, randomImage(t))
 	tmp := isolatedTempDir(t)

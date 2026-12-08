@@ -44,10 +44,10 @@ func imageBlobsIn(t *testing.T, dir string) []string {
 
 // TestCLI_SBOM_Container_RemovesImageBlob: the unpacked image content
 // scalibr stages as $TMPDIR/image-blob-* can be as large as the whole image
-// and must not pile up in the temp directory. It must be gone when kunnus exits — after a successful scan and after scans
-// that fail at planning or at output — removed by kunnus's own CleanUp call,
-// never by scalibr's GC fallback (which logs "removed through cleanup
-// function").
+// and must not pile up in the temp directory. It must be gone when kunnus
+// exits — after a successful scan and after scans that fail at planning or at
+// output — removed by kunnus's own CleanUp call, never by scalibr's GC
+// fallback (which logs "removed through cleanup function").
 func TestCLI_SBOM_Container_RemovesImageBlob(t *testing.T) {
 	tarPath := writeImageTarball(t, layerFromFiles(t, map[string]string{
 		"etc/os-release":       "ID=alpine\nVERSION_ID=3.18.4\n",
