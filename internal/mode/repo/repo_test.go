@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -263,5 +264,29 @@ func writeFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
+	}
+}
+
+// TestPlan_ScanRootFSReportsSymlinks is the drift guard for safeio: the
+// scan-root FS this mode hands to scalibr (and to its own readers) must
+// implement fs.ReadLinkFS, or every safeio read on it fails closed with
+// ErrNoLinkInfo. A wrapper around scalibrfs.DirFS that drops ReadLink would
+// otherwise only show up as silently missing OS/ownership data.
+func TestPlan_ScanRootFSReportsSymlinks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if len(plan.Config.ScanRoots) == 0 {
+		t.Fatal("plan has no scan roots")
+	}
+	for _, r := range plan.Config.ScanRoots {
+		if _, ok := r.FS.(fs.ReadLinkFS); !ok {
+			t.Errorf("scan-root FS %T does not implement fs.ReadLinkFS", r.FS)
+		}
 	}
 }

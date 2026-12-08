@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+
+	scalibrimage "github.com/google/osv-scalibr/artifact/image/layerscanning/image"
 )
 
 // maxSymlinkHops bounds symlink resolution, matching the Linux kernel's
@@ -25,21 +27,40 @@ var ErrNotRegular = errors.New("not a regular file")
 // maxSymlinkHops symlinks.
 var ErrSymlinkLoop = errors.New("too many levels of symbolic links")
 
+// ErrNoLinkInfo is returned for an fs.FS that neither reports symlinks (it
+// does not implement fs.ReadLinkFS) nor is known to resolve them itself.
+// Confinement cannot be checked on such an FS, so nothing is read from it:
+// wrapping os.DirFS in a type that drops ReadLink must fail loudly, not
+// silently follow links out of the scan root.
+var ErrNoLinkInfo = errors.New("filesystem reports no symlinks; cannot confine reads to the scan root")
+
+// resolvesLinksItself is the one, explicit list of fs.FS implementations that
+// report no symlinks because they resolve them internally, inside their own
+// tree: scalibr's container-image FS, whose links point within the image and
+// never reach the host. Every other FS must implement fs.ReadLinkFS.
+func resolvesLinksItself(fsys fs.FS) bool {
+	_, ok := fsys.(*scalibrimage.FS)
+	return ok
+}
+
 // Resolve returns name with every symlink along it resolved inside fsys, the
 // way a chroot at the scan root would: an absolute link target restarts at the
 // root of fsys, and ".." never climbs above it. A mounted firmware image whose
 // etc/os-release is a link to /usr/lib/os-release therefore resolves to the
 // image's own file, not to the scanning host's.
 //
-// When fsys cannot report symlinks (it does not implement fs.ReadLinkFS — a
-// container image's chain-layer FS, which resolves links inside the image
-// itself), name is returned unchanged.
+// A container image's FS (see resolvesLinksItself) resolves links inside the
+// image itself, so name is returned unchanged for it. Any other fsys that does
+// not implement fs.ReadLinkFS fails with ErrNoLinkInfo.
 func Resolve(fsys fs.FS, name string) (string, error) {
 	if !fs.ValidPath(name) {
 		return "", &fs.PathError{Op: "resolve", Path: name, Err: fs.ErrInvalid}
 	}
 	if _, ok := fsys.(fs.ReadLinkFS); !ok {
-		return name, nil
+		if resolvesLinksItself(fsys) {
+			return name, nil
+		}
+		return "", &fs.PathError{Op: "resolve", Path: name, Err: ErrNoLinkInfo}
 	}
 
 	pending := strings.Split(name, "/")
@@ -72,6 +93,11 @@ func Resolve(fsys fs.FS, name string) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if target == "" {
+			// Linux resolves an empty link target to ENOENT; treating it as
+			// "." would make the link's own directory appear to exist.
+			return "", &fs.PathError{Op: "resolve", Path: name, Err: fs.ErrNotExist}
+		}
 		if strings.HasPrefix(target, "/") {
 			resolved = "." // absolute: re-anchor at the scan root, not the host root
 		}
@@ -88,7 +114,10 @@ func Open(fsys fs.FS, name string) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	fi, err := fs.Lstat(fsys, p) // p is link-free when fsys reports links
+	// p is link-free (Resolve), so Lstat is Stat. On a container image FS
+	// (resolvesLinksItself) fs.Lstat falls back to Stat, which resolves links
+	// inside the image.
+	fi, err := fs.Lstat(fsys, p)
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +128,14 @@ func Open(fsys fs.FS, name string) (fs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Re-check on the open handle: the entry could have been swapped between
-	// the metadata check and the open.
+	// Re-check on the open handle. This only narrows a race with a concurrent
+	// writer in the scan root, it does not close it: an entry swapped for a
+	// FIFO between the check and the open still blocks in open(2), and one
+	// swapped for a symlink to a regular file outside the root is followed by
+	// os.DirFS and passes this check. Only a swap to a directory or device is
+	// caught here. The threat model is a crafted but static scan root; a root
+	// someone mutates during the scan needs an os.Root-backed FS (tracked as a
+	// follow-up).
 	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
 		_ = f.Close()
 		if err == nil {
@@ -119,6 +154,9 @@ func ReadFile(fsys fs.FS, name string, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	if err := checkSize(f, limit); err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
 	data, err := ReadAll(f, limit)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", name, err)
@@ -135,6 +173,9 @@ func CopyFile(w io.Writer, fsys fs.FS, name string, limit int64) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	if err := checkSize(f, limit); err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
 	if _, err := io.Copy(w, LimitReader(f, limit)); err != nil {
 		return fmt.Errorf("read %s: %w", name, err)
 	}
@@ -148,6 +189,20 @@ func Exists(fsys fs.FS, name string) bool {
 	if err != nil {
 		return false
 	}
-	_, err = fs.Stat(fsys, p)
+	_, err = fs.Lstat(fsys, p)
 	return err == nil
+}
+
+// checkSize rejects a file whose reported size already exceeds limit, before
+// reading any of it. The bounded read stays the authority: /proc-style files
+// report size 0 and a file can grow after the stat.
+func checkSize(f fs.File, limit int64) error {
+	st, err := f.Stat()
+	if err != nil {
+		return nil // the bounded read decides
+	}
+	if st.Size() > limit {
+		return &TooLargeError{Limit: limit}
+	}
+	return nil
 }
