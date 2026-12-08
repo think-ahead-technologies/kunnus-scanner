@@ -275,3 +275,37 @@ func TestRootFS_ImplementsTheInterfacesScannersRelyOn(t *testing.T) {
 		t.Error("RootFS must implement fs.ReadLinkFS so safeio's own resolution stays active over it")
 	}
 }
+
+func TestRootFS_SymlinkedRootIsCanonicalisedOnce(t *testing.T) {
+	// The root directory, its os.Root handle, the metadata FS and the
+	// ScanRoot.Path scalibr receives must all name one directory, even when
+	// the path given is itself a symlink.
+	target := t.TempDir()
+	mustWrite(t, filepath.Join(target, "etc/os-release"), "ID=real\n")
+	link := filepath.Join(t.TempDir(), "rootlink")
+	mustSymlink(t, target, link)
+
+	r := openRootFS(t, link)
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Dir() != want {
+		t.Errorf("Dir() = %q; want the canonical root %q", r.Dir(), want)
+	}
+	if got, err := fs.ReadFile(r, "etc/os-release"); err != nil || string(got) != "ID=real\n" {
+		t.Errorf("ReadFile through a symlinked root = %q, %v", got, err)
+	}
+}
+
+func TestRootFS_RelativeRootBecomesAbsolute(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.Mkdir("sub", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := openRootFS(t, "sub")
+	if !filepath.IsAbs(r.Dir()) {
+		t.Errorf("Dir() = %q; want an absolute path", r.Dir())
+	}
+}

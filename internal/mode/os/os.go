@@ -157,7 +157,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 	cfg := &scalibr.ScanConfig{
 		ScanRoots: []*scalibrfs.ScanRoot{{
 			FS:   rootFS,
-			Path: abs,
+			Path: rootFS.Dir(),
 		}},
 		Plugins:      plugins,
 		Capabilities: caps,

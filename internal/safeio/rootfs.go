@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 )
 
 // RootFS is a read-only fs.FS over a directory on disk that behaves like a
@@ -31,21 +32,38 @@ import (
 // fs.ReadLinkFS, so safeio.Open, ReadFile and Exists keep resolving links over
 // it. Opened files are *os.File and implement io.ReaderAt.
 type RootFS struct {
-	root   *os.Root
-	opener fs.FS // root.FS(): every content open
-	fsys   fs.FS // os.DirFS over the same directory: resolution and metadata
+	dir    string   // canonical root: absolute, symlinks evaluated
+	root   *os.Root // opened on dir
+	opener fs.FS    // root.FS(): every content open
+	fsys   fs.FS    // os.DirFS(dir): resolution and metadata
 }
 
-// OpenRoot opens dir as a RootFS. The returned RootFS holds an open directory
+// OpenRoot opens dir as a RootFS. dir is made absolute and its own symlinks
+// are evaluated once, so the os.Root handle, the metadata lookups and Dir()
+// (which modes pass to scalibr as ScanRoot.Path) all name one directory even
+// when dir is itself a link. The returned RootFS holds an open directory
 // handle until Close, or until the garbage collector finalizes it once it is
 // unreachable; modes hand it to a one-shot scan and never close it themselves.
 func OpenRoot(dir string) (*RootFS, error) {
-	root, err := os.OpenRoot(dir)
+	canon, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return nil, err
 	}
-	return &RootFS{root: root, opener: root.FS(), fsys: os.DirFS(dir)}, nil
+	canon, err = filepath.Abs(canon)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(canon)
+	if err != nil {
+		return nil, err
+	}
+	return &RootFS{dir: canon, root: root, opener: root.FS(), fsys: os.DirFS(canon)}, nil
 }
+
+// Dir returns the canonical root directory: absolute, with its symlinks
+// evaluated. It is the path to give scalibr as ScanRoot.Path, and the base for
+// any absolute skip path, so that both match what the scan walks.
+func (r *RootFS) Dir() string { return r.dir }
 
 // Close releases the root directory handle.
 func (r *RootFS) Close() error { return r.root.Close() }

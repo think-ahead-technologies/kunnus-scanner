@@ -136,12 +136,12 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (plan *mode
 	cfg := &scalibr.ScanConfig{
 		ScanRoots: []*scalibrfs.ScanRoot{{
 			FS:   rootFS,
-			Path: abs,
+			Path: rootFS.Dir(),
 		}},
 		Plugins:      plugins,
 		Capabilities: caps,
 		UseGitignore: true,
-		DirsToSkip:   fswalk.AbsoluteSkipPathsExcept(abs, keepDirs),
+		DirsToSkip:   fswalk.AbsoluteSkipPathsExcept(rootFS.Dir(), keepDirs),
 	}
 
 	return &mode.Plan{

@@ -4,6 +4,7 @@ package os
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -30,5 +31,34 @@ func TestPlan_ScanRootIsConfined(t *testing.T) {
 				t.Errorf("ScanRoots[0].FS is %T; want *safeio.RootFS so links resolve inside the scan root", roots[0].FS)
 			}
 		})
+	}
+}
+
+func TestPlan_SymlinkedRootIsCanonicalised(t *testing.T) {
+	target := t.TempDir()
+	mkdir(t, filepath.Join(target, "var", "lib", "dpkg"))
+	writeFile(t, filepath.Join(target, "var", "lib", "dpkg", "status"), "")
+	link := filepath.Join(t.TempDir(), "rootlink")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+
+	plan, err := New().Plan(context.Background(), link, mode.Overrides{TargetOS: "linux"})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	want, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := plan.Config.ScanRoots[0]
+	if root.Path != want {
+		t.Errorf("ScanRoot.Path = %q; want the canonical root %q", root.Path, want)
+	}
+	if rfs, ok := root.FS.(*safeio.RootFS); !ok || rfs.Dir() != root.Path {
+		t.Errorf("ScanRoot.FS (%T) and ScanRoot.Path %q must name the same directory", root.FS, root.Path)
+	}
+	if plan.Component.Name != "rootlink" {
+		t.Errorf("Component.Name = %q; the root component keeps the name the user gave", plan.Component.Name)
 	}
 }
