@@ -1,4 +1,4 @@
-// ABOUTME: Size-bounded reads and zstd decoding for untrusted scan input (CRA Annex I (2)(h)).
+// ABOUTME: Size-bounded reads and zstd decoding for untrusted scan input.
 // ABOUTME: Exceeding a bound is an explicit *TooLargeError — never a silent truncation.
 package safeio
 

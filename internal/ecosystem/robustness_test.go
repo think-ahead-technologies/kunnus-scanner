@@ -1,5 +1,5 @@
 // ABOUTME: Untrusted-input robustness of the planning-time Survey: parser panics, oversized files, crafted YAML.
-// ABOUTME: Each case must end in a per-file error while the walk carries on (CRA Annex I (2)(h)).
+// ABOUTME: Each case must end in a per-file error while the walk carries on.
 package ecosystem
 
 import (

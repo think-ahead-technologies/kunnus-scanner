@@ -1,4 +1,4 @@
-// ABOUTME: Root-confined, regular-file-only opens over an fs.FS (CRA Annex I (2)(e),(f),(h),(j)).
+// ABOUTME: Root-confined, regular-file-only opens over an fs.FS.
 // ABOUTME: Symlinks resolve inside the scan root — an absolute target means "from the root", never the host.
 package safeio
 

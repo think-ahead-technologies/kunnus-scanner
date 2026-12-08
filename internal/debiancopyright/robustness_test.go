@@ -1,5 +1,5 @@
 // ABOUTME: Untrusted-input robustness of the Debian copyright enricher: root-confined links, size bound.
-// ABOUTME: Uses fstest.MapFS symlinks so it runs on every platform (CRA A1-03/A1-04).
+// ABOUTME: Uses fstest.MapFS symlinks so it runs on every platform.
 package debiancopyright
 
 import (

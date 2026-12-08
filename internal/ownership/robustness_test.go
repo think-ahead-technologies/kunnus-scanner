@@ -1,5 +1,5 @@
 // ABOUTME: Untrusted-database robustness for ownership.Scan: oversized databases are refused, not read.
-// ABOUTME: Portable half; the symlink/FIFO cases live in robustness_unix_test.go (CRA A1-03/A1-04).
+// ABOUTME: Portable half; the symlink/FIFO cases live in robustness_unix_test.go.
 package ownership
 
 import (

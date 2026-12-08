@@ -1,5 +1,5 @@
 // ABOUTME: Root-confinement tests that need real symlinks, FIFOs and /dev/zero (unix only).
-// ABOUTME: Each case is one CRA A1-03 consequence: host files via absolute links, FIFO hangs, device reads.
+// ABOUTME: Each case is one way a crafted scan root could break out or hang: host files via absolute links, FIFO hangs, device reads.
 
 //go:build unix
 

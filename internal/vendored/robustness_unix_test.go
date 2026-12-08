@@ -1,5 +1,5 @@
 // ABOUTME: Vendored-library hashing must only read regular files inside the scan root.
-// ABOUTME: Unix-only because it builds real symlinks and FIFOs (CRA A1-03).
+// ABOUTME: Unix-only because it builds real symlinks and FIFOs.
 
 //go:build unix
 

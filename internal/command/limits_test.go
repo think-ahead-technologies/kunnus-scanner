@@ -1,5 +1,5 @@
 // ABOUTME: Tests for the scan budget flags: --max-file-size parsing and the --timeout runner.
-// ABOUTME: The timeout must end the command even when the work ignores its context (CRA Annex I (2)(h)).
+// ABOUTME: The timeout must end the command even when the work ignores its context.
 package command
 
 import (
