@@ -164,14 +164,16 @@ make fmt           # gofmt -s -w .
 
 ## Security & compliance
 
-- [Security guide](docs/security-guide.md) — verifying downloads, least-privilege
-  and offline operation, what data leaves the machine, updating and
-  uninstalling per installation channel.
-- [CRA User Manual](docs/cra-user-manual.md) — product, security properties,
-  context, conditions of use and risks per function (CRA Annex II).
-- [User information (CRA Annex II)](docs/user-information.md) — manufacturer,
-  intended use, security properties, support period and where to find the SBOM.
-- [SECURITY.md](SECURITY.md) — reporting vulnerabilities, disclosure timelines,
+- [EU CRA user information](https://kunnus.tech/en/docs/scanner/user-information)
+  ([German](https://kunnus.tech/docs/scanner/user-information)) — product,
+  security properties, context, conditions of use and risks per function
+  (CRA Annex II). Annex II checklist: [docs/user-information.md](docs/user-information.md).
+- [Security guide](https://kunnus.tech/en/docs/scanner/security-guide)
+  ([German](https://kunnus.tech/docs/scanner/security-guide)) — verifying
+  downloads, least-privilege and offline operation, what data leaves the
+  machine, updating and uninstalling per installation channel.
+- [SECURITY.md](SECURITY.md) — reporting vulnerabilities, disclosure timelines
+  under the [disclosure policy](https://think-ahead.tech/security/disclosure-policy),
   advisories and supported versions. Security updates are provided free of
   charge until 7 August 2031.
 - [NOTICE](NOTICE) — third-party attributions.

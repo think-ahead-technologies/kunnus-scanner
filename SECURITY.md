@@ -2,14 +2,20 @@
 
 This policy covers **Kunnus Scanner** (`kunnus`), manufactured by
 Think Ahead Technologies GmbH, Sophienstraße 32, 70178 Stuttgart, Germany
-(Amtsgericht Stuttgart, HRB 794174). The organisation-wide policy is published
-at <https://kunnus.tech/security>; machine-readable contact details are in
+(Amtsgericht Stuttgart, HRB 794174). It summarises the
+**[coordinated vulnerability disclosure policy](https://think-ahead.tech/security/disclosure-policy)**
+of Think Ahead Technologies (version 1.0, effective 8 December 2026) for this
+product; where this file and the published policy differ, the policy prevails.
+Machine-readable contact details are in
 <https://kunnus.tech/.well-known/security.txt>.
 
 How to install, operate, update and remove `kunnus` securely is described in
-the [security guide](docs/security-guide.md). The user information required by
-the EU Cyber Resilience Act (Annex II) is summarised in
-[docs/user-information.md](docs/user-information.md).
+the [security guide](https://kunnus.tech/en/docs/scanner/security-guide)
+([German](https://kunnus.tech/docs/scanner/security-guide)). The user
+information required by the EU Cyber Resilience Act (Annex II) is published at
+<https://kunnus.tech/en/docs/scanner/user-information>
+([German](https://kunnus.tech/docs/scanner/user-information)); the Annex II
+checklist is [docs/user-information.md](docs/user-information.md).
 
 ## Reporting a vulnerability
 
@@ -17,7 +23,8 @@ Please report vulnerabilities **privately** through one of these channels:
 
 - **Web form:** <https://app.kunnus.tech/disclose/think-ahead-tech>
 - **E-mail:** security@think-ahead.tech
-- **GitHub private vulnerability reporting:** open the
+- **GitHub private vulnerability reporting** (additional channel for this
+  open-source repository): open the
   [**Security** tab](https://github.com/think-ahead-technologies/kunnus-scanner/security)
   of this repository and click **Report a vulnerability**.
 
@@ -35,14 +42,19 @@ What to include:
 | Step | Target |
 |---|---|
 | Acknowledgement of your report | within **3 working days** |
-| Initial assessment (validity, affected versions, severity) | we aim to complete it within **7 days** of the report and tell you the result |
-| Fix | we prioritise by severity (CVSS) and aim to release a fixed version within **90 days** of the report; critical and high-severity issues are handled with priority |
-| Public disclosure | coordinated with you; by default when the fix is released, and no later than **90 days** after the report unless we agree on a different date |
+| Initial assessment and severity rating | within **10 working days** |
+| Status updates to the reporter | at least every **30 days** until the case is closed |
+| Fix or mitigation | targeted within **90 days** of acknowledgement; critical and high-severity issues are handled with priority |
+| Coordinated disclosure | default embargo of **90 calendar days** from acknowledgement, or earlier when the fix is released; a different date can be agreed with you |
 
-We keep you informed during triage and remediation. If a fix needs more time,
-we will tell you why and agree on a new disclosure date with you. We ask you to
-keep the details confidential until the agreed disclosure date. We credit
-reporters in the advisory and release notes unless you prefer otherwise.
+If a fix needs more time, we tell you why and agree on a new disclosure date
+with you. We ask you to keep the details confidential until the agreed
+disclosure date. We credit reporters in the advisory and release notes unless
+you prefer otherwise.
+
+**Safe harbour:** security research carried out in good faith and within the
+[disclosure policy](https://think-ahead.tech/security/disclosure-policy) is
+covered by its safe harbour.
 
 Vulnerabilities in third-party components (for example
 [osv-scalibr](https://github.com/google/osv-scalibr)) are best reported
@@ -51,16 +63,16 @@ upstream; please tell us too, so we can ship the updated dependency.
 ## Security advisories
 
 Fixed vulnerabilities are published in security advisories that name the
-product "Kunnus Scanner" and the affected and fixed versions. They are
-published as:
+product "Kunnus Scanner" and the affected and fixed versions, with a CVE
+identifier where applicable. They are published:
 
-- **GitHub Security Advisories:**
-  <https://github.com/think-ahead-technologies/kunnus-scanner/security/advisories>
-  (with a CVE identifier where applicable), and
-- **CSAF 2.0 advisories:**
-  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>,
+- on **<https://think-ahead.tech/security>** in human-readable and
+  machine-readable form (CSAF 2.0 feed:
+  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>), and
+- as **GitHub Security Advisories:**
+  <https://github.com/think-ahead-technologies/kunnus-scanner/security/advisories>.
 
-and are listed on <https://kunnus.tech/security>.
+Affected customers are informed directly.
 
 Release notes of security releases reference the advisories. To be notified,
 watch this repository (**Watch → Custom → Releases**) or subscribe to the
@@ -98,7 +110,7 @@ Security fixes are shipped in the latest release of the supported line. We do no
 backport patches to older versions: kunnus-scanner is a standalone binary with
 no state to migrate, so upgrading is replacing the binary or the image. kunnus
 has no automatic update mechanism; see the
-[security guide](docs/security-guide.md#6-installing-security-updates) for the
+[security guide](https://kunnus.tech/en/docs/scanner/security-guide#6-installing-security-updates) for the
 update procedure per installation channel.
 
 ## Verifying release artifacts
