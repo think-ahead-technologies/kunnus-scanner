@@ -50,13 +50,17 @@ upstream; please tell us too, so we can ship the updated dependency.
 
 ## Security advisories
 
-Fixed vulnerabilities are published as:
+Fixed vulnerabilities are published in security advisories that name the
+product "Kunnus Scanner" and the affected and fixed versions. They are
+published as:
 
 - **GitHub Security Advisories:**
   <https://github.com/think-ahead-technologies/kunnus-scanner/security/advisories>
   (with a CVE identifier where applicable), and
 - **CSAF 2.0 advisories:**
-  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>.
+  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>,
+
+and are listed on <https://kunnus.tech/security>.
 
 Release notes of security releases reference the advisories. To be notified,
 watch this repository (**Watch → Custom → Releases**) or subscribe to the
@@ -82,9 +86,15 @@ informs affected users as required by Art. 14(8).
 
 **Support period:** security updates for Kunnus Scanner are provided free of
 charge until **7 August 2031** (five years from first placing on the EU market
-with v1.1.0 on 7 August 2026).
+with v1.1.0 on 7 August 2026). The end of support is announced at least
+12 months in advance.
 
-Security fixes are released as a new version of the latest release. We do not
+**Availability of updates:** each release, including every security update,
+remains available for download from GitHub Releases and the container registry
+for at least 10 years after its publication or for the remainder of the
+support period, whichever is longer.
+
+Security fixes are shipped in the latest release of the supported line. We do not
 backport patches to older versions: kunnus-scanner is a standalone binary with
 no state to migrate, so upgrading is replacing the binary or the image. kunnus
 has no automatic update mechanism; see the

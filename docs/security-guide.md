@@ -144,11 +144,12 @@ security fixes (see [section 6](#6-installing-security-updates)).
   produces a more complete SBOM of a live system, but every parser then runs
   with full rights on untrusted input. Use elevated rights only for live-system
   scans that need them, and only on systems you control.
-- **Windows live-system scans.** `kunnus sbom os` with target OS `windows`
-  selects extractors that are designed to query the *running* Windows system,
-  not the directory given as `path`: they read the live registry, and the
-  `dismpatch` extractor runs `dism /online /get-packages /format:list` (the program is
-  found via `PATH`). `dism /online` needs an elevated prompt. Results from these
+- **Windows live-system scans.** Scanning a running Windows system (registry,
+  DISM) is supported from version 1.2.2; with 1.2.1, scan Windows systems via
+  an exported or mounted file system, or verify the result. A live-system scan
+  reads the registry of the *running* system, not of the directory given as
+  `path`, and runs `dism /online /get-packages /format:list` (the program is
+  found via `PATH`), which needs an elevated prompt. Results from these
   extractors always describe the host on which `kunnus` runs. `dism` is the
   only external program that `kunnus` can start, and only on Windows.
 - **Docker daemon access (`--source docker`).** Loading an image from the local
@@ -187,7 +188,8 @@ security fixes (see [section 6](#6-installing-security-updates)).
 
 ### 3.3 Complete OS scans (CU04)
 
-In v1.2.1, `kunnus sbom os` inventories OS package databases, installed
+From version 1.2.2, `kunnus sbom os` includes installed language packages.
+In version 1.2.1, `kunnus sbom os` inventories OS package databases, installed
 applications known to the OS extractors and a fixed catalogue of
 non-packaged binaries. It does **not** read the build information of Go,
 Rust and .NET binaries, Java archives, Python wheels/eggs or installed npm
@@ -249,15 +251,16 @@ by switching to `http://`.
 
 The network clients in v1.2.1 set no fixed timeout; a request is stopped when
 the process is interrupted (Ctrl+C / `SIGTERM`). Use an outer `timeout` in
-automation.
+automation. Version 1.2.2 adds network timeouts and a `--timeout` option.
 
 ### 3.7 Running the container image securely
 
 The image `ghcr.io/think-ahead-technologies/kunnus-scanner` contains the
-`kunnus` binary as its entry point. In v1.2.x the image is based on
+`kunnus` binary as its entry point. In version 1.2.1 the image is based on
 `golang:1.26.1-alpine3.23`. It therefore also contains a Go toolchain, `git` and
 `ca-certificates`, and it runs as `root` by default. `kunnus` uses neither Go
-nor `git` at run time. Harden the container when you run it:
+nor `git` at run time. From version 1.2.2 the image is hardened and runs as a
+non-root user. Harden the container when you run it:
 
 ```sh
 docker run --rm \
@@ -304,14 +307,14 @@ docker run --rm \
 | *(defaults)* | Offline. Reads the scan target, writes the SBOM to stdout or `--output`, logs at level `warn` to stderr. |
 | `--online-licenses` | Opens a TLS (gRPC) connection to `api.deps.dev:443` (Google's Open Source Insights service). For each component, **package name, version and ecosystem** are sent to look up licences. This tells a third party which open-source packages, and which versions, your product contains. It also allows scan plugins that need network access, so any plugin added with `--enable` that needs network access can then also run. Do not use it for confidential inventories or on systems that must stay offline. |
 | `--enable <plugin>` / `--disable <plugin>` | Add or remove a plugin of the underlying [osv-scalibr](https://github.com/google/osv-scalibr) library by name. `--enable` can switch on plugins that are not part of the tested default selection. Their output and behaviour are not covered by the kunnus test suite. Without `--online-licenses`, plugins that need network access are refused. `--disable` can remove extractors and so produce an incomplete SBOM. |
-| `kunnus sbom container <ref>` (registry reference, `--source remote` or `auto`) | Pulls the image from the registry named in the reference. Pulls are **anonymous**: `kunnus` reads no registry credentials and supports only public images. Layers are checked against their digests. Registries addressed as `localhost`, a loopback address or a private IP address (10.x, 172.16-31.x, 192.168.x) are contacted over **plain HTTP**. Use a digest reference (`name@sha256:...`) so the content cannot change between scans (CU10). The registry operator sees your IP address and which image you pulled. |
+| `kunnus sbom container <ref>` (registry reference, `--source remote` or `auto`) | Pulls the image from the registry named in the reference. Pulls are **anonymous**: `kunnus` reads no registry credentials and supports only public images. Layers are checked against their digests. In version 1.2.1, registries addressed as `localhost`, a loopback address or a private IP address (10.x, 172.16-31.x, 192.168.x) are contacted over **plain HTTP**; version 1.2.2 always uses HTTPS. Use a digest reference (`name@sha256:...`) so the content cannot change between scans (CU10). The registry operator sees your IP address and which image you pulled. |
 | `--source docker` | Connects to the local Docker daemon (root-equivalent access, [section 3.1](#31-least-privilege)) and exports the image to a temporary tarball, which is deleted after loading. |
 | `--source tarball` | Reads a local `docker save` or OCI archive. No network, no daemon. Preferred for untrusted images. |
 | `--output <file>` | Writes the SBOM to a file with mode `0600` (Linux, macOS). An existing file at that path is replaced. On Windows, the file inherits the permissions of the target directory. |
 | `--author`, `--component-id`, `--component-version`, `--serial-number` | Written into the SBOM. They do not change what is scanned or sent anywhere. `--author` can contain an e-mail address, which then appears in the SBOM. |
 | `--verbosity debug\|info` (`KUNNUS_VERBOSITY`) | More detailed logs on stderr, including file paths of the scanned target. At `info`, a failed upload also logs the server response body. The API key is never logged. |
-| `kunnus upload` | Sends the given file over HTTPS to the Kunnus platform, with the API key as a Bearer token. Details on the request are in [section 5](#5-data-flows-and-privacy); the command reference is in [cli.md](cli.md#kunnus-upload-sbom-file). Note: the platform rejects uploads made with v1.2.1 (HTTP 400), because the request format no longer matches the platform API; a correction is proposed for the next release. |
-| `--url` / `KUNNUS_UPLOAD_URL` | Changes the upload endpoint. The default is `https://app.kunnus.tech/api/sboms/upload`. The API key and the SBOM are sent to **whatever endpoint is set**. Version 1.2.1 also accepts `http://` URLs, which would send the key and the SBOM unencrypted. Use only `https://` URLs of the Kunnus platform, and protect `KUNNUS_UPLOAD_URL` in CI as carefully as the API key. |
+| `kunnus upload` | Sends the given file over HTTPS to the Kunnus platform, with the API key as a Bearer token. Details on the request are in [section 5](#5-data-flows-and-privacy); the command reference is in [cli.md](cli.md#kunnus-upload-sbom-file). In version 1.2.1 the upload command is not compatible with the Kunnus platform API (HTTP 400); this is fixed in version 1.2.2. |
+| `--url` / `KUNNUS_UPLOAD_URL` | Changes the upload endpoint. The default is `https://app.kunnus.tech/api/sboms/upload`. The API key and the SBOM are sent to **whatever endpoint is set**. Version 1.2.1 also accepts `http://` URLs, which would send the key and the SBOM unencrypted. Version 1.2.2 refuses plain-HTTP upload URLs. Use only `https://` URLs of the Kunnus platform, and protect `KUNNUS_UPLOAD_URL` in CI as carefully as the API key. |
 
 ## 5. Data flows and privacy
 
@@ -347,9 +350,14 @@ Kunnus Scanner free of charge until **7 August 2031** (support period of five
 years from first placing on the market with v1.1.0 on 7 August 2026). Details
 are in [SECURITY.md](../SECURITY.md#supported-versions).
 
-**How fixes are delivered.** Security fixes are released as a new version of
-the latest release line. Older releases are not patched. `kunnus` has no
-state to migrate: updating means replacing the binary or the image.
+The end of support is announced at least 12 months in advance.
+
+**How fixes are delivered.** Security fixes are shipped in the latest release
+of the supported line. Older releases are not patched. `kunnus` has no state
+to migrate: updating means replacing the binary or the image. Each release,
+including every security update, remains available for download from GitHub
+Releases and the container registry for at least 10 years after its
+publication or for the remainder of the support period, whichever is longer.
 
 **No automatic updates.** `kunnus` is an offline command-line tool. It never
 contacts the manufacturer, does not check for updates and does not update
@@ -361,9 +369,12 @@ install updates yourself, or through your package manager or CI configuration.
 - GitHub releases: <https://github.com/think-ahead-technologies/kunnus-scanner/releases>.
   Watch the repository (**Watch → Custom → Releases**) or subscribe to the
   feed <https://github.com/think-ahead-technologies/kunnus-scanner/releases.atom>.
-- Security advisories: <https://github.com/think-ahead-technologies/kunnus-scanner/security/advisories>.
-- Machine-readable advisories (CSAF 2.0):
-  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>.
+- Security advisories: they name the product "Kunnus Scanner" and the
+  affected and fixed versions, are published as GitHub Security Advisories
+  (<https://github.com/think-ahead-technologies/kunnus-scanner/security/advisories>)
+  and in the CSAF 2.0 feed
+  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>, and are
+  listed on <https://kunnus.tech/security>.
 - Dependabot or Renovate in your repositories can propose updates of the
   pinned container image digest.
 
@@ -413,7 +424,7 @@ default `/tmp` on Linux; per-user directory on macOS; `%TEMP%` on Windows):
 
 | File | Created by | Removed |
 |---|---|---|
-| `image-blob-*` | Every `kunnus sbom container` scan; holds the unpacked file content of the image | **Not reliably removed by v1.2.1**: it is deleted only if the Go garbage collector happens to release it before the program ends, and never after a crash or kill. Delete these files after container scans (CU08). They can be as large as the image and contain its files. Running the container image with `--rm` or `--tmpfs /tmp` discards them with the container. |
+| `image-blob-*` | Every `kunnus sbom container` scan; holds the unpacked file content of the image | **Not reliably removed by version 1.2.1**: it is deleted only if the Go garbage collector happens to release it before the program ends, and never after a crash or kill. From version 1.2.2 it is removed at the end of every container scan. Delete these files after container scans (CU08). They can be as large as the image and contain its files. Running the container image with `--rm` or `--tmpfs /tmp` discards them with the container. |
 | `<image>_<tag>.tar*` | `--source docker` (exported image) | Removed after loading; can remain if the process is killed |
 | `kunnus-rpmdb-*` | `os` scans of RPM-based systems (copy of the RPM database) | Removed at the end of the scan; can remain if the process is killed |
 | `.<output-name>.*.tmp` next to the `--output` file | Every scan with `--output` | Renamed to the output file on success, or removed on error; can remain if the process is killed |
@@ -469,25 +480,41 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -user "$(id -u)" \
   `--author` to your organisation.
 - **Third-party components.** `kunnus` contains open-source components (see
   [NOTICE](../NOTICE) and the release SBOM, [user-information.md](user-information.md#9-sbom)).
+  From version 1.2.2, `NOTICE` and `THIRD_PARTY_LICENSES` are shipped in the
+  release archives, the Linux packages (`/usr/share/doc/kunnus/`) and the
+  container image.
+- **Risk assessment.** The cybersecurity risk assessment (threat model) is
+  available to integrators and market surveillance authorities on request via
+  security@think-ahead.tech (integrators under NDA).
 
 ## 9. Known limitations
 
-These apply to v1.2.1. Fixed versions are announced in the release notes.
+These apply to version 1.2.1. Where a limitation is fixed in a later
+version, the version is given.
 
 - `kunnus sbom os` omits language-ecosystem components unless the extractors
-  are enabled ([section 3.3](#33-complete-os-scans-cu04)).
+  are enabled ([section 3.3](#33-complete-os-scans-cu04)). Fixed in version
+  1.2.2.
 - Crafted input files (for example YAML lockfiles or manifests) can crash a
   scan (exit code 2, no SBOM). Scan untrusted inputs in isolation (CU02).
+  Version 1.2.2 adds panic isolation per extractor and input size limits.
+- Scanning a running Windows system (registry, DISM) is supported from version
+  1.2.2 ([section 3.1](#31-least-privilege)).
 - Symbolic links and special files in `repo` and `os` scan roots are followed
   and opened ([section 3.2](#32-treat-scan-inputs-as-untrusted)).
 - `kunnus sbom container` does not reliably remove the `image-blob-*` file in
-  the temporary directory ([section 7.3](#73-temporary-files)).
-- `kunnus upload` in v1.2.1 is rejected by the platform (HTTP 400) and accepts
-  `http://` endpoints ([section 4](#4-how-options-affect-security-and-data)).
+  the temporary directory ([section 7.3](#73-temporary-files)). Fixed in
+  version 1.2.2.
+- In version 1.2.1 the upload command is not compatible with the Kunnus
+  platform API (HTTP 400); this is fixed in version 1.2.2. Version 1.2.1 also
+  accepts `http://` upload URLs; version 1.2.2 refuses them
+  ([section 4](#4-how-options-affect-security-and-data)).
 - Registries on `localhost` or private IP addresses are contacted over plain
-  HTTP ([section 4](#4-how-options-affect-security-and-data)).
+  HTTP ([section 4](#4-how-options-affect-security-and-data)). Version 1.2.2
+  always uses HTTPS.
 - No built-in network timeouts and no overall time or memory limit
   ([sections 3.2](#32-treat-scan-inputs-as-untrusted) and [3.6](#36-proxies-and-tls-trust)).
+  Version 1.2.2 adds network timeouts, a `--timeout` option and input limits.
 - Registry pulls are anonymous; private registries are not supported. Scan
   private images from a tarball.
 - No signature verification of scanned images. Verify images yourself (for
@@ -495,5 +522,9 @@ These apply to v1.2.1. Fixed versions are announced in the release notes.
   SBOM.
 - The container image runs as root and contains a Go toolchain and `git` that
   `kunnus` does not need ([section 3.7](#37-running-the-container-image-securely)).
+  Version 1.2.2 ships a hardened image that runs as a non-root user.
+- The release SBOM also lists components of test fixtures
+  ([user-information.md](user-information.md#9-sbom)). From version 1.2.2 it is
+  generated from the shipped binaries without test fixtures.
 - macOS and Windows binaries are not notarised or Authenticode-signed; `.deb`
   and `.rpm` packages are not GPG-signed ([section 2.2](#22-verify-release-archives-and-packages)).

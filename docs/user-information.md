@@ -16,8 +16,11 @@ leading to risk CR).
 Kunnus Scanner is a product with digital elements within the meaning of the
 CRA. It is not listed in Annex III or Annex IV of the CRA, so it falls into the
 default category. The manufacturer assesses conformity by internal control
-(module A, Annex VIII). Most CRA obligations apply from 11 December 2027; the
-reporting obligations of Art. 14 have applied since 11 September 2026.
+(module A, Annex VIII). As a software product without physical label,
+Kunnus Scanner shows the CE marking on its EU declaration of conformity page
+(see section 6) and in this user information. Most CRA obligations apply from
+11 December 2027; the reporting obligations of Art. 14 have applied since
+11 September 2026.
 
 ## 1. Manufacturer
 
@@ -151,19 +154,34 @@ linux/arm64.
 
 ## 6. EU declaration of conformity
 
-The EU declaration of conformity will be made available at:
-<https://kunnus.tech/scanner/declaration-of-conformity>
+The EU declaration of conformity is published at
+<https://kunnus.tech/scanner/declaration-of-conformity> (always the current
+version; the PDF is linked there). It is also available on request via
+kunnus@think-ahead.tech. Conformity assessment procedure: internal control
+(module A). The CE marking is shown on that page and in this user
+information.
 
 ## 7. Technical security support and end of the support period
 
 - **Type of support:** security updates for vulnerabilities in Kunnus Scanner
   and its components, published as new releases with release notes, GitHub
-  security advisories and CSAF advisories. Security fixes are provided in the
-  latest release; older releases are not patched. Updating means replacing the
-  binary or the container image; there is no state to migrate.
+  security advisories and CSAF advisories. Security fixes are shipped in the
+  latest release of the supported line; older releases are not patched.
+  Updating means replacing the binary or the container image; there is no
+  state to migrate.
+- **Availability of updates:** each release, including every security update,
+  remains available for download from GitHub Releases and the container
+  registry for at least 10 years after its publication or for the remainder of
+  the support period, whichever is longer.
 - **Support period:** security updates are provided free of charge until
   **7 August 2031**. This is five years from the first placing on the market
-  with v1.1.0 on 7 August 2026.
+  with v1.1.0 on 7 August 2026. The end of support is announced at least
+  12 months in advance.
+- **Security advisories** name the product "Kunnus Scanner" and the affected
+  and fixed versions. They are published as GitHub Security Advisories and in
+  the CSAF 2.0 feed
+  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>, and listed
+  on <https://kunnus.tech/security>.
 - **No automatic updates.** Kunnus Scanner is an offline tool and does not
   update itself or check for updates. Users are informed through GitHub
   releases (watch the repository or subscribe to the releases feed), GitHub
@@ -182,7 +200,7 @@ Details: [SECURITY.md](../SECURITY.md#supported-versions) and
 | (c) How security-relevant updates can be installed | [security-guide.md §6](security-guide.md#6-installing-security-updates) |
 | (d) Secure decommissioning, including secure removal of user data | [security-guide.md §7](security-guide.md#7-secure-decommissioning-and-data-removal) |
 | (e) How the default setting for automatic security updates can be turned off | Not applicable: there is no automatic update mechanism ([§6](security-guide.md#6-installing-security-updates)) |
-| (f) Information for integrators | [security-guide.md §8](security-guide.md#8-information-for-integrators) |
+| (f) Information for integrators | [security-guide.md §8](security-guide.md#8-information-for-integrators), [CRA User Manual §3.6](cra-user-manual.md#36-integration-guidance-for-system-integrators). The cybersecurity risk assessment (threat model) is available to integrators and market surveillance authorities on request via security@think-ahead.tech (integrators under NDA). |
 
 General usage: [README](../README.md), [getting-started.md](getting-started.md),
 [cli.md](cli.md).
@@ -196,15 +214,19 @@ Each GitHub release contains an SBOM of the released source tree,
 Release container images carry an attested SBOM for each platform image.
 Verification commands are in [SECURITY.md](../SECURITY.md#sbom).
 
-Note for v1.2.1: the release SBOM is generated from the whole source tree. It
-therefore also lists components declared in test fixtures under `testdata/`,
-which are not part of the distributed binary. To list exactly the Go modules
-compiled into a binary, run `go version -m kunnus` (requires a Go toolchain).
+Known limitation of version 1.2.1: the release SBOM is generated from the
+whole source tree. It therefore also lists components declared in test
+fixtures under `testdata/`, which are not part of the distributed binary. To
+list exactly the Go modules compiled into a binary, run `go version -m kunnus`
+(requires a Go toolchain). From version 1.2.2 the release SBOM is generated
+from the shipped binaries without test fixtures.
 
-Third-party licence notices: [NOTICE](../NOTICE).
+Third-party licence notices: [NOTICE](../NOTICE). From version 1.2.2, `NOTICE`
+and `THIRD_PARTY_LICENSES` are shipped in the release archives, the Linux
+packages (`/usr/share/doc/kunnus/`) and the container image.
 
 ## Document history
 
 | Version | Date | Change |
 |---|---|---|
-| 1.2.x-r1 | 2026-12-08 | First edition (Annex II user information, security guide, support period) |
+| 1.2.x-r2 | 2026-12-08 | First edition (Annex II user information, security guide, support period) |
