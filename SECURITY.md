@@ -1,10 +1,25 @@
 # Security Policy
 
+This policy covers **Kunnus Scanner** (`kunnus`), manufactured by
+Think Ahead Technologies GmbH, Sophienstraße 32, 70178 Stuttgart, Germany
+(Amtsgericht Stuttgart, HRB 794174). The organisation-wide policy is published
+at <https://kunnus.tech/security>; machine-readable contact details are in
+<https://kunnus.tech/.well-known/security.txt>.
+
+How to install, operate, update and remove `kunnus` securely is described in
+the [security guide](docs/security-guide.md). The user information required by
+the EU Cyber Resilience Act (Annex II) is summarised in
+[docs/user-information.md](docs/user-information.md).
+
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately via GitHub's security advisory
-workflow: open the [**Security** tab](https://github.com/think-ahead-technologies/kunnus-scanner/security)
-of this repository and click **Report a vulnerability**.
+Please report vulnerabilities **privately** through one of these channels:
+
+- **Web form:** <https://app.kunnus.tech/disclose/think-ahead-tech>
+- **E-mail:** security@think-ahead.tech
+- **GitHub private vulnerability reporting:** open the
+  [**Security** tab](https://github.com/think-ahead-technologies/kunnus-scanner/security)
+  of this repository and click **Report a vulnerability**.
 
 Do **not** open a public issue for anything you believe has security impact —
 give us a chance to fix it first.
@@ -15,15 +30,66 @@ What to include:
 - Steps to reproduce (a minimal input file, image, or command line is ideal).
 - The kunnus version (`kunnus --version`) and platform.
 
-We will acknowledge your report within **5 business days** and keep you
-informed as we triage and fix. We credit reporters in the release notes unless
-you prefer otherwise.
+## How we handle reports
+
+| Step | Target |
+|---|---|
+| Acknowledgement of your report | within **3 working days** |
+| Initial assessment (validity, affected versions, severity) | we aim to complete it within **7 days** of the report and tell you the result |
+| Fix | we prioritise by severity (CVSS) and aim to release a fixed version within **90 days** of the report; critical and high-severity issues are handled with priority |
+| Public disclosure | coordinated with you; by default when the fix is released, and no later than **90 days** after the report unless we agree on a different date |
+
+We keep you informed during triage and remediation. If a fix needs more time,
+we will tell you why and agree on a new disclosure date with you. We ask you to
+keep the details confidential until the agreed disclosure date. We credit
+reporters in the advisory and release notes unless you prefer otherwise.
+
+Vulnerabilities in third-party components (for example
+[osv-scalibr](https://github.com/google/osv-scalibr)) are best reported
+upstream; please tell us too, so we can ship the updated dependency.
+
+## Security advisories
+
+Fixed vulnerabilities are published as:
+
+- **GitHub Security Advisories:**
+  <https://github.com/think-ahead-technologies/kunnus-scanner/security/advisories>
+  (with a CVE identifier where applicable), and
+- **CSAF 2.0 advisories:**
+  <https://app.kunnus.tech/csaf/think-ahead-tech/white/feed.json>.
+
+Release notes of security releases reference the advisories. To be notified,
+watch this repository (**Watch → Custom → Releases**) or subscribe to the
+releases feed
+<https://github.com/think-ahead-technologies/kunnus-scanner/releases.atom>.
+
+## Reporting to authorities (CRA Art. 14)
+
+Think Ahead Technologies notifies actively exploited vulnerabilities and severe
+incidents having an impact on the security of Kunnus Scanner through the
+single reporting platform established by ENISA, within the deadlines set out in
+Art. 14 of Regulation (EU) 2024/2847 (early warning within 24 hours,
+notification within 72 hours, final report within the applicable period), and
+informs affected users as required by Art. 14(8).
 
 ## Supported versions
 
-Only the **latest release** receives security fixes. kunnus-scanner is a
-standalone binary with no state to migrate — upgrading is replacing the
-binary — so we do not backport patches to older versions.
+| Version | Supported |
+|---|---|
+| Latest release (currently 1.2.1) | Yes — receives security fixes |
+| Older releases | No — update to the latest release |
+| `nightly` container images and release candidates | No — development builds |
+
+**Support period:** security updates for Kunnus Scanner are provided free of
+charge until **7 August 2031** (five years from first placing on the EU market
+with v1.1.0 on 7 August 2026).
+
+Security fixes are released as a new version of the latest release. We do not
+backport patches to older versions: kunnus-scanner is a standalone binary with
+no state to migrate, so upgrading is replacing the binary or the image. kunnus
+has no automatic update mechanism; see the
+[security guide](docs/security-guide.md#6-installing-security-updates) for the
+update procedure per installation channel.
 
 ## Verifying release artifacts
 

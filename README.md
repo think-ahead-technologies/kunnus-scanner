@@ -162,6 +162,21 @@ make lint          # golangci-lint run ./...
 make fmt           # gofmt -s -w .
 ```
 
+## Security & compliance
+
+- [Security guide](docs/security-guide.md) — verifying downloads, least-privilege
+  and offline operation, what data leaves the machine, updating and
+  uninstalling per installation channel.
+- [User information (CRA Annex II)](docs/user-information.md) — manufacturer,
+  intended use, security properties, support period and where to find the SBOM.
+- [SECURITY.md](SECURITY.md) — reporting vulnerabilities, disclosure timelines,
+  advisories and supported versions. Security updates are provided free of
+  charge until 7 August 2031.
+- [NOTICE](NOTICE) — third-party attributions.
+
+Manufacturer: Think Ahead Technologies GmbH, Sophienstraße 32, 70178 Stuttgart,
+Germany — kunnus@think-ahead.tech.
+
 ## Contributing & security
 
 Contributions are welcome — [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev

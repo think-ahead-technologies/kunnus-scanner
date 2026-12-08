@@ -1,0 +1,29 @@
+Kunnus Scanner
+Copyright 2026 Think Ahead Technologies GmbH
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+-------------------------------------------------------------------------------
+
+This product includes software derived from syft
+(https://github.com/anchore/syft), Copyright (c) Anchore, Inc.,
+licensed under the Apache License, Version 2.0:
+
+  The binary classifier catalog in internal/binclass (catalog.go) is ported
+  from syft's binary cataloger (syft/pkg/cataloger/binary). The
+  version-extraction regular expressions and CPE templates are carried over
+  as data; see internal/binclass/doc.go for the changes made.
+
+-------------------------------------------------------------------------------
+
+Binary distributions of this product (release archives, .deb/.rpm packages and
+container images) statically link third-party Go modules, among them
+osv-scalibr (Google LLC, Apache-2.0), go-containerregistry (Apache-2.0),
+cyclonedx-go (Apache-2.0) and urfave/cli (MIT). Each module is distributed
+under its own licence (mainly Apache-2.0, MIT and BSD-3-Clause). The modules
+and versions compiled into a binary can be listed with:
+
+  go version -m kunnus
+
+The container image additionally contains the packages of its base image
+(golang:alpine) under their respective licences.
