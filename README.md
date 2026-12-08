@@ -167,6 +167,8 @@ make fmt           # gofmt -s -w .
 - [Security guide](docs/security-guide.md) — verifying downloads, least-privilege
   and offline operation, what data leaves the machine, updating and
   uninstalling per installation channel.
+- [CRA User Manual](docs/cra-user-manual.md) — product, security properties,
+  context, conditions of use and risks per function (CRA Annex II).
 - [User information (CRA Annex II)](docs/user-information.md) — manufacturer,
   intended use, security properties, support period and where to find the SBOM.
 - [SECURITY.md](SECURITY.md) — reporting vulnerabilities, disclosure timelines,

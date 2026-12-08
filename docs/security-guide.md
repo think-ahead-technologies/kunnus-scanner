@@ -5,7 +5,10 @@ Kunnus Scanner (`kunnus`) securely. It is part of the user information and
 security instructions that the manufacturer provides under the EU Cyber
 Resilience Act (Regulation (EU) 2024/2847, Art. 13(18) and Annex II, point 8).
 The overview of all Annex II information is in
-[user-information.md](user-information.md).
+[user-information.md](user-information.md). The structured
+[CRA User Manual](cra-user-manual.md) lists the product's security properties
+(SP01 to SP10) and the conditions of use (CU01 to CU16) that this guide refers
+to.
 
 - **Applies to:** Kunnus Scanner 1.2.x. The statements below were checked
   against release v1.2.1.
@@ -161,24 +164,46 @@ security fixes (see [section 6](#6-installing-security-updates)).
   a container with only the scan target mounted read-only.
 - Mount firmware images and root filesystems read-only (`mount -o ro,...`); see
   [getting-started.md](getting-started.md#mounting-a-firmware-image).
-- **Symbolic links.** In `repo` and `os` mode the operating system resolves
-  symbolic links inside the scan root. An absolute link, or one that uses
-  `..`, can point outside the scan root, so files of the scanning host can be
-  read and can appear in the SBOM. To exclude this, scan an extracted copy
-  without links that leave the tree, or run the container image with only the
-  target mounted. In `container` mode, links are resolved inside the image,
-  limited to a depth of 6.
+- **Symbolic links and special files (CU03).** In `repo` and `os` mode
+  `kunnus` follows symbolic links inside the scan root and opens special
+  files. An absolute link, or one that uses `..`, can point outside the scan
+  root, so files of the scanning host can be read and can appear in the SBOM
+  (for example, an absolute `etc/os-release` link in a mounted firmware image
+  resolves to the host's file, which gives the wrong OS identity). A link to a
+  device such as `/dev/zero` can exhaust memory, and a FIFO can make the scan
+  wait forever. Scan an extracted copy without links that leave the tree and
+  without special files, or run the container image with only the target
+  mounted. In `container` mode, links are resolved inside the image, limited
+  to a depth of 6.
 - `kunnus` has no overall time or memory limit. Very large or crafted inputs
   can cause long run times or high memory use. A single file inside a container
   image is limited to 1 GiB. In automation, set an outer limit, for example
   `timeout 30m kunnus ...` or container memory and CPU limits
   (`docker run --memory 4g --cpus 2 ...`).
-- A malformed or crafted input can make an extractor fail or abort the scan.
-  Exit code `1` means that the SBOM is missing information or was not produced
-  (see [section 8](#8-information-for-integrators)). Do not treat such an SBOM
-  as complete.
+- A malformed or crafted input can make an extractor fail or abort the whole
+  scan. Any exit code other than `0` means that the SBOM is missing
+  information or was not produced (see [section 8](#8-information-for-integrators)).
+  Do not treat such an SBOM as complete.
 
-### 3.3 Offline operation
+### 3.3 Complete OS scans (CU04)
+
+In v1.2.1, `kunnus sbom os` inventories OS package databases, installed
+applications known to the OS extractors and a fixed catalogue of
+non-packaged binaries. It does **not** read the build information of Go,
+Rust and .NET binaries, Java archives, Python wheels/eggs or installed npm
+packages on the scanned system, and it does not report this as a failure.
+To include them, add the corresponding extractors:
+
+```sh
+kunnus sbom os /mnt/firmware --target-os linux \
+  --enable go/binary --enable rust/cargoauditable --enable dotnet/pe \
+  --enable java/archive --enable python/wheelegg --enable javascript/packagejson \
+  --output firmware.cdx.json
+```
+
+`kunnus sbom container` already includes these extractors.
+
+### 3.4 Offline operation
 
 All scan modes work without a network connection, including on air-gapped
 systems. Copy the verified binary to the target (for example on removable
@@ -186,7 +211,7 @@ media), run the scan and copy the SBOM back. Do not use `--online-licenses`,
 registry references or `kunnus upload` on systems that must stay offline. To
 scan an image offline, provide it as a tarball (`docker save` / OCI archive).
 
-### 3.4 Secrets: pass the API key only through the environment
+### 3.5 Secrets: pass the API key only through the environment
 
 `kunnus upload` needs a Kunnus platform API key. Set it as the environment
 variable `KUNNUS_API_KEY`, sourced from your secret store or CI secret. Do not
@@ -205,7 +230,7 @@ needs on the platform, and revoke it when it is no longer used
 ([section 7.4](#74-revoke-credentials)). The command reference for upload is
 in [cli.md](cli.md#kunnus-upload-sbom-file).
 
-### 3.5 Proxies and TLS trust
+### 3.6 Proxies and TLS trust
 
 `kunnus` has no proxy or certificate flags. All network features use TLS with
 the operating system's trust store and honour the standard environment
@@ -226,7 +251,7 @@ The network clients in v1.2.1 set no fixed timeout; a request is stopped when
 the process is interrupted (Ctrl+C / `SIGTERM`). Use an outer `timeout` in
 automation.
 
-### 3.6 Running the container image securely
+### 3.7 Running the container image securely
 
 The image `ghcr.io/think-ahead-technologies/kunnus-scanner` contains the
 `kunnus` binary as its entry point. In v1.2.x the image is based on
@@ -256,7 +281,7 @@ docker run --rm \
   (see [section 3.1](#31-least-privilege)).
 - Pin the image by digest and verify it ([section 2.3](#23-verify-container-images)).
 
-### 3.7 CI/CD usage
+### 3.8 CI/CD usage
 
 - Pin the image by digest, or install a verified binary. Do not use `:latest`
   or `:nightly`.
@@ -267,8 +292,8 @@ docker run --rm \
 - Do not use `--verbosity debug` or `info` in jobs whose logs are public. Logs
   can contain file paths of the scanned tree and, for failed uploads, the
   server response.
-- Evaluate the exit code. `1` means the SBOM is incomplete or was not produced
-  ([section 8](#8-information-for-integrators)).
+- Evaluate the exit code. Anything other than `0` means the SBOM is incomplete
+  or was not produced ([section 8](#8-information-for-integrators)).
 - Treat the SBOM as a build artifact with restricted access
   ([section 5](#5-data-flows-and-privacy)).
 
@@ -279,13 +304,13 @@ docker run --rm \
 | *(defaults)* | Offline. Reads the scan target, writes the SBOM to stdout or `--output`, logs at level `warn` to stderr. |
 | `--online-licenses` | Opens a TLS (gRPC) connection to `api.deps.dev:443` (Google's Open Source Insights service). For each component, **package name, version and ecosystem** are sent to look up licences. This tells a third party which open-source packages, and which versions, your product contains. It also allows scan plugins that need network access, so any plugin added with `--enable` that needs network access can then also run. Do not use it for confidential inventories or on systems that must stay offline. |
 | `--enable <plugin>` / `--disable <plugin>` | Add or remove a plugin of the underlying [osv-scalibr](https://github.com/google/osv-scalibr) library by name. `--enable` can switch on plugins that are not part of the tested default selection. Their output and behaviour are not covered by the kunnus test suite. Without `--online-licenses`, plugins that need network access are refused. `--disable` can remove extractors and so produce an incomplete SBOM. |
-| `kunnus sbom container <ref>` (registry reference, `--source remote` or `auto`) | Pulls the image from the registry named in the reference. Pulls are **anonymous**: `kunnus` reads no registry credentials and supports only public images. Layers are checked against their digests. Use a digest reference (`name@sha256:...`) so the content cannot change between scans. The registry operator sees your IP address and which image you pulled. |
+| `kunnus sbom container <ref>` (registry reference, `--source remote` or `auto`) | Pulls the image from the registry named in the reference. Pulls are **anonymous**: `kunnus` reads no registry credentials and supports only public images. Layers are checked against their digests. Registries addressed as `localhost`, a loopback address or a private IP address (10.x, 172.16-31.x, 192.168.x) are contacted over **plain HTTP**. Use a digest reference (`name@sha256:...`) so the content cannot change between scans (CU10). The registry operator sees your IP address and which image you pulled. |
 | `--source docker` | Connects to the local Docker daemon (root-equivalent access, [section 3.1](#31-least-privilege)) and exports the image to a temporary tarball, which is deleted after loading. |
 | `--source tarball` | Reads a local `docker save` or OCI archive. No network, no daemon. Preferred for untrusted images. |
 | `--output <file>` | Writes the SBOM to a file with mode `0600` (Linux, macOS). An existing file at that path is replaced. On Windows, the file inherits the permissions of the target directory. |
 | `--author`, `--component-id`, `--component-version`, `--serial-number` | Written into the SBOM. They do not change what is scanned or sent anywhere. `--author` can contain an e-mail address, which then appears in the SBOM. |
 | `--verbosity debug\|info` (`KUNNUS_VERBOSITY`) | More detailed logs on stderr, including file paths of the scanned target. At `info`, a failed upload also logs the server response body. The API key is never logged. |
-| `kunnus upload` | Sends the given file over HTTPS to the Kunnus platform, with the API key as a Bearer token. Details on the request are in [section 5](#5-data-flows-and-privacy); the command reference is in [cli.md](cli.md#kunnus-upload-sbom-file). |
+| `kunnus upload` | Sends the given file over HTTPS to the Kunnus platform, with the API key as a Bearer token. Details on the request are in [section 5](#5-data-flows-and-privacy); the command reference is in [cli.md](cli.md#kunnus-upload-sbom-file). Note: the platform rejects uploads made with v1.2.1 (HTTP 400), because the request format no longer matches the platform API; a correction is proposed for the next release. |
 | `--url` / `KUNNUS_UPLOAD_URL` | Changes the upload endpoint. The default is `https://app.kunnus.tech/api/sboms/upload`. The API key and the SBOM are sent to **whatever endpoint is set**. Version 1.2.1 also accepts `http://` URLs, which would send the key and the SBOM unencrypted. Use only `https://` URLs of the Kunnus platform, and protect `KUNNUS_UPLOAD_URL` in CI as carefully as the API key. |
 
 ## 5. Data flows and privacy
@@ -305,7 +330,9 @@ package names, versions, licences and hashes, it can contain file system paths
 of the scanned files (which can include user names, for example
 `/home/<user>/...` or `C:\Users\<user>\...`), host and project names,
 repository and image names, the `--author` value and the name of the scanned
-component. Treat SBOMs as confidential until you have reviewed them. Share them
+component. For `kunnus sbom container` with a tarball, the root component is
+named after the tarball path exactly as typed (for example
+`/home/<user>/image.tar`). Treat SBOMs as confidential until you have reviewed them. Share them
 only with the people and systems that need them.
 
 Processing of data uploaded to the Kunnus platform is governed by the platform
@@ -386,7 +413,7 @@ default `/tmp` on Linux; per-user directory on macOS; `%TEMP%` on Windows):
 
 | File | Created by | Removed |
 |---|---|---|
-| `image-blob-*` | Every `kunnus sbom container` scan; holds the unpacked file content of the image | **Not removed by v1.2.1** at the end of the scan. Delete these files after container scans. They can be as large as the image and contain its files. Running the container image with `--rm` or `--tmpfs /tmp` discards them with the container. |
+| `image-blob-*` | Every `kunnus sbom container` scan; holds the unpacked file content of the image | **Not reliably removed by v1.2.1**: it is deleted only if the Go garbage collector happens to release it before the program ends, and never after a crash or kill. Delete these files after container scans (CU08). They can be as large as the image and contain its files. Running the container image with `--rm` or `--tmpfs /tmp` discards them with the container. |
 | `<image>_<tag>.tar*` | `--source docker` (exported image) | Removed after loading; can remain if the process is killed |
 | `kunnus-rpmdb-*` | `os` scans of RPM-based systems (copy of the RPM database) | Removed at the end of the scan; can remain if the process is killed |
 | `.<output-name>.*.tmp` next to the `--output` file | Every scan with `--output` | Renamed to the output file on success, or removed on error; can remain if the process is killed |
@@ -423,8 +450,9 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -user "$(id -u)" \
   for `upload`). stderr carries logs (text format, levels
   `debug|info|warn|error`, default `warn`).
 - **Exit codes.** `0`: clean scan. `1`: error, or a degraded scan in which the
-  SBOM was written but one or more plugins failed. CI should treat `1` as "SBOM
-  incomplete or missing".
+  SBOM was written but one or more plugins failed. `2`: the program crashed
+  (Go runtime panic); no SBOM was written. CI should treat any non-zero exit
+  code as "SBOM incomplete or missing".
 - **Output format.** CycloneDX 1.6 JSON. Properties are documented in
   [sbom-properties.md](sbom-properties.md), licence coverage in
   [licenses.md](licenses.md), serial numbers and document series in
@@ -446,19 +474,26 @@ find "${TMPDIR:-/tmp}" -maxdepth 1 -user "$(id -u)" \
 
 These apply to v1.2.1. Fixed versions are announced in the release notes.
 
-- `kunnus sbom container` leaves an `image-blob-*` file in the temporary
-  directory ([section 7.3](#73-temporary-files)).
-- `kunnus upload` accepts `http://` endpoints ([section 4](#4-how-options-affect-security-and-data)).
+- `kunnus sbom os` omits language-ecosystem components unless the extractors
+  are enabled ([section 3.3](#33-complete-os-scans-cu04)).
+- Crafted input files (for example YAML lockfiles or manifests) can crash a
+  scan (exit code 2, no SBOM). Scan untrusted inputs in isolation (CU02).
+- Symbolic links and special files in `repo` and `os` scan roots are followed
+  and opened ([section 3.2](#32-treat-scan-inputs-as-untrusted)).
+- `kunnus sbom container` does not reliably remove the `image-blob-*` file in
+  the temporary directory ([section 7.3](#73-temporary-files)).
+- `kunnus upload` in v1.2.1 is rejected by the platform (HTTP 400) and accepts
+  `http://` endpoints ([section 4](#4-how-options-affect-security-and-data)).
+- Registries on `localhost` or private IP addresses are contacted over plain
+  HTTP ([section 4](#4-how-options-affect-security-and-data)).
 - No built-in network timeouts and no overall time or memory limit
-  ([sections 3.2](#32-treat-scan-inputs-as-untrusted) and [3.5](#35-proxies-and-tls-trust)).
+  ([sections 3.2](#32-treat-scan-inputs-as-untrusted) and [3.6](#36-proxies-and-tls-trust)).
 - Registry pulls are anonymous; private registries are not supported. Scan
   private images from a tarball.
 - No signature verification of scanned images. Verify images yourself (for
   example with cosign) before you scan them, if their origin matters for your
   SBOM.
 - The container image runs as root and contains a Go toolchain and `git` that
-  `kunnus` does not need ([section 3.6](#36-running-the-container-image-securely)).
+  `kunnus` does not need ([section 3.7](#37-running-the-container-image-securely)).
 - macOS and Windows binaries are not notarised or Authenticode-signed; `.deb`
   and `.rpm` packages are not GPG-signed ([section 2.2](#22-verify-release-archives-and-packages)).
-- Symbolic links in `repo` and `os` scan roots can point outside the scan root
-  ([section 3.2](#32-treat-scan-inputs-as-untrusted)).

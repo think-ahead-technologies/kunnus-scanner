@@ -3,7 +3,10 @@
 This document provides the information and instructions for the user that
 Regulation (EU) 2024/2847 (Cyber Resilience Act, CRA), Art. 13(18) and
 Annex II, require for **Kunnus Scanner**. Each section answers one point of
-Annex II and links to the detailed documentation.
+Annex II and links to the detailed documentation. The complete, structured
+version is the [CRA User Manual](cra-user-manual.md) (product, security
+properties SP, context, functions FC, conditions of use CU and circumstances
+leading to risk CR).
 
 - **Applies to:** Kunnus Scanner 1.2.x (checked against v1.2.1)
 - **Document date:** 2026-12-08
@@ -120,7 +123,7 @@ linux/arm64.
   ([§3.1](security-guide.md#31-least-privilege))
 - **Passing the API key on the command line**, or sending it to a non-HTTPS or
   untrusted endpoint via `--url` / `KUNNUS_UPLOAD_URL`. The key can then be
-  exposed. ([§3.4](security-guide.md#34-secrets-pass-the-api-key-only-through-the-environment),
+  exposed. ([§3.4](security-guide.md#35-secrets-pass-the-api-key-only-through-the-environment),
   [§4](security-guide.md#4-how-options-affect-security-and-data))
 - **Using `--online-licenses` for confidential inventories.** Component names
   and versions are sent to a third party (deps.dev).
@@ -128,11 +131,14 @@ linux/arm64.
 - **Sharing SBOMs or verbose logs without review.** They can contain file
   paths, user names, host and project names.
   ([§5](security-guide.md#5-data-flows-and-privacy))
-- **Treating an incomplete SBOM as complete.** Exit code `1`, crafted or
-  unsupported inputs, or plugins disabled with `--disable` can lead to missing
-  components. ([§3.2](security-guide.md#32-treat-scan-inputs-as-untrusted), [§8](security-guide.md#8-information-for-integrators))
-- **Symbolic links leaving the scan root** in `repo` and `os` mode. Files of
-  the scanning host can be read.
+- **Treating an incomplete SBOM as complete.** A non-zero exit code, crafted
+  or unsupported inputs, plugins disabled with `--disable`, or OS scans
+  without the language extractors (`--enable go/binary` etc., see
+  [security-guide.md §3.3](security-guide.md#33-complete-os-scans-cu04)) can
+  lead to missing components. ([§3.2](security-guide.md#32-treat-scan-inputs-as-untrusted), [§8](security-guide.md#8-information-for-integrators))
+- **Symbolic links leaving the scan root, or special files (FIFOs, devices)**
+  in `repo` and `os` mode. Files of the scanning host can be read, or the scan
+  can hang or exhaust memory.
   ([§3.2](security-guide.md#32-treat-scan-inputs-as-untrusted))
 - **Running unverified or outdated versions**, the `:latest` or `:nightly`
   image tags, or versions outside the support period.
