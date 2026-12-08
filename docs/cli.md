@@ -77,6 +77,43 @@ kunnus sbom os -o machine.cdx.json
 kunnus sbom os /mnt/firmware --target-os linux -o firmware.cdx.json
 ```
 
+**What an OS scan covers.** Two extractor sets run together:
+
+- the OS package databases for the target OS (dpkg, apk, rpm, … on Linux —
+  narrowed to the distro detected at the root; chocolatey, winget and the
+  registry/DISM packages on Windows; Homebrew, MacPorts and app bundles on
+  macOS), plus the binary classifier for well-known non-packaged ELF binaries;
+- the **installed-language extractors** — the same set `sbom container` runs:
+  Go binaries (`go/binary`, from embedded build info), Rust binaries built with
+  `cargo auditable` (`rust/cargoauditable`), Java archives (`java/archive`),
+  Python dist-info/egg-info (`python/wheelegg`), installed npm packages
+  (`javascript/packagejson`), Ruby gemspecs (`ruby/gemspec`) and, on Windows
+  targets, .NET assemblies (`dotnet/pe`). Software installed outside the
+  package manager (`/usr/local/bin`, `/opt`, vendor directories) therefore
+  appears in the SBOM. Drop any of them with `--disable`, e.g.
+  `--disable go/binary`.
+
+When the scan root is the live filesystem root (`/`), the kernel
+pseudo-filesystems `/proc`, `/sys` and `/dev` are not walked. An extracted
+firmware or chroot root is walked in full.
+
+The root component of the SBOM is the operating system. On Linux it is named
+and versioned from the root's `etc/os-release` (`ID` and `VERSION_ID`, e.g.
+`debian` / `12.5`); a root without one (bare extracted firmware) falls back to
+the directory's name with no version.
+
+The Windows registry and DISM extractors (`windows/ospackages`,
+`windows/regosversion`, `windows/regpatchlevel`, `windows/dismpatch`) query the
+*running* system rather than files under the root. They run only when the scan
+root is the live system drive of the Windows host kunnus runs on (`C:\`, or
+`%SystemDrive%`); for any other root (a mounted disk, an offline image) they are
+skipped with a warning, and the file-based extractors still run.
+
+Reading every executable needs read permission: a non-root scan of `/` can
+report `go/binary` / `rust/cargoauditable` plugin failures (exit code 1, SBOM
+still written) for unreadable files such as setuid helpers. Run as root for a
+complete host SBOM, or accept the documented gap.
+
 ## `kunnus sbom container <image-ref | tarball-path>`
 
 Generate an SBOM for a container image, with per-layer attribution. Alias:
@@ -85,12 +122,27 @@ Generate an SBOM for a container image, with per-layer attribution. Alias:
 | Flag | Default | Description |
 |---|---|---|
 | `--source` | `auto` | Where to get the image: `auto` \| `remote` (registry pull) \| `tarball` (docker-save/OCI archive) \| `docker` (local daemon) |
+| `--insecure-registry` | off | Allow a registry pull over plaintext http. Without it every registry — including `localhost`, loopback and private-network (RFC 1918) hosts, which the underlying library would otherwise contact over http — is reached over **https only** |
+| `--require-digest` | off | Refuse a registry reference that is not pinned by digest (`name@sha256:…`). A tag is mutable; a digest makes the pull verify that the manifest is exactly the one named. Tarball and docker sources are local and unaffected |
 
 ```shell
 kunnus sbom container alpine:3.20 -o alpine.cdx.json
 kunnus sbom container ./image.tar -o image.cdx.json
 kunnus sbom container myapp:dev --source docker
+kunnus sbom container ghcr.io/acme/app@sha256:<digest> --require-digest
+kunnus sbom container 10.0.0.5:5000/app:dev --insecure-registry   # plaintext registry, explicit opt-in
 ```
+
+For a tarball, the SBOM's root component is named after the file's base name
+(`image.tar`), never the local path you typed. For registry and docker
+references the reference itself is the name.
+
+**Temporary files.** Scanning an image unpacks its file contents into a single
+temporary file in the system temp directory (`$TMPDIR`, `%TEMP%` on Windows),
+named `image-blob-*`. kunnus removes it when the scan ends — on success, on
+error, and on Ctrl-C / SIGTERM. Only a hard kill (`SIGKILL`, out-of-memory
+kill, power loss) can leave it behind; it is private to the user who ran the
+scan (mode 0600) and safe to delete.
 
 ## `kunnus upload <sbom-file>`
 

@@ -38,6 +38,12 @@ encoder; the scanner library does the extraction work.
    `command`, which may know both). Plugin selection skips detection: the union
    is enabled and scalibr's per-extractor `FileRequired` decides what the image
    matches.
+   A planner that acquires something outliving `Plan` (container mode: the
+   unpacked image, staged by scalibr as `$TMPDIR/image-blob-*`) returns its
+   release function on `Plan.Close`; `runScan` defers it right after planning
+   succeeds, so cleanup runs on every exit path short of a hard kill and never
+   depends on scalibr's GC fallback. A planner that fails *after* acquiring
+   the resource releases it itself before returning the error.
    Digests that are only knowable after the scan ride on `Plan.PostScanHashes`,
    a hook the runner invokes with the resulting inventory and merges into
    `Plan.Hashes` — for modes (like container) whose digests key off the scanned
@@ -49,7 +55,7 @@ encoder; the scanner library does the extraction work.
 |---|---|---|
 | `command` | flags, modes, scan, sbom, upload | scalibr internals |
 | `mode` | detect, ecosystem, osfamily, scalibr plugin names + capabilities | encoding, uploading, CLI flags |
-| `mode/container` | image sources (registry/tarball/docker), the installed-state extractors + OS families, scalibr image opening | encoding, uploading, CLI flags |
+| `mode/container` | image sources (registry/tarball/docker), registry transport policy (https-only unless opted out, digest pinning), the installed-state extractors + OS families, scalibr image opening + its temp-blob lifetime (`Plan.Close`) | encoding, uploading, CLI flags |
 | `detect` | runtime.GOOS — host introspection only | scalibr, modes, scan-root inspection |
 | `ecosystem` | language markers, lockfile hash + licence + dependency-graph parsers, scalibr plugin names (as strings), the `NativeExtractor` flag for ecosystems with no scalibr plugin, the `Supersedes` rules a resolved lockfile makes redundant | scalibr APIs, modes, CLI |
 | `osfamily` | distro fingerprints + scalibr plugin imports for each family | modes, CLI, ecosystems |
@@ -125,6 +131,19 @@ file (the bytes are in memory anyway) on `binclass.Metadata`;
 CISA Component Hash for exactly the binaries no package manager vouches for.
 A file that hit the `maxScanBytes` cap gets no digest (hashing a prefix would
 be wrong) and keeps its explicit unknown-hash marker.
+
+`mode/os` runs the same installed-state language set as `mode/container`
+(`ecosystem.AllInstalledPlugins()`: `go/binary`, `rust/cargoauditable`,
+`dotnet/pe`, `java/archive`, `python/wheelegg`, `javascript/packagejson`,
+`ruby/gemspec`), unioned with the OS-family plugins and filtered by the target
+OS's capabilities (so `dotnet/pe` only on Windows targets). Leaving them out
+made OS SBOMs silently miss everything installed outside the package manager
+(CRA audit A1-07). The OS-family plugins are filtered by the same capabilities:
+the Windows registry/DISM extractors require scalibr's `RunningSystem`, which
+`mode/os` grants only when the scan root is the live host's root
+(`detect.HostRoot()`, same OS); on any other root they are dropped with a
+warning rather than failing scalibr's config validation for the whole scan.
+When the root is the live `/`, `DirsToSkip` excludes `proc`, `sys` and `dev`.
 
 It is a kunnus extractor, not a scalibr-registry plugin, so `mode/os` and
 `mode/container` append `binclass.New()` directly to their plugin lists (it is
