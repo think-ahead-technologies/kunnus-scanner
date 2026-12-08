@@ -547,7 +547,8 @@ withholds data, so a marker always means unknown, never redacted.
 
 ## Untrusted input (CRA Annex I robustness)
 
-Every scanned byte is attacker-controllable (SECURITY.md "Scope notes"). Rules
+Every scanned byte is attacker-controllable (docs/cli.md "Robustness against
+untrusted input"). Rules
 for new code, all enforced in review:
 
 - **YAML** goes through `yamlx.Unmarshal`, never `yaml.Unmarshal` directly:
