@@ -36,6 +36,27 @@ tarball or use powershell, turn it on with one line in your shell profile:
 source <(kunnus completion zsh)   # see cli.md for bash, fish and powershell
 ```
 
+### Running the Docker image
+
+The image holds only the kunnus binary, CA certificates and licence texts
+(on `gcr.io/distroless/static`), and it runs as the unprivileged user
+`65532:65532`, never as root. Scanning a mounted directory only needs read
+access, so mount it read-only and write the SBOM to stdout:
+
+```shell
+docker run --rm -v "$PWD:/src:ro" \
+  ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
+  sbom repo /src > sbom.cdx.json
+```
+
+To write `--output` into a mounted host directory, or to read an SBOM file
+that kunnus wrote there (it creates them with mode `0600`), run the
+container as your own user: add `--user "$(id -u):$(id -g)"` to every
+`docker run` that touches the mount — in GitHub Actions, the generate and the
+upload step alike. Files only root may read stay invisible to an
+unprivileged scan; for `sbom os` over a full root filesystem, pass
+`--user 0:0` deliberately.
+
 ## Your first scan
 
 kunnus has three scan modes. Pick the one that matches what you're pointing

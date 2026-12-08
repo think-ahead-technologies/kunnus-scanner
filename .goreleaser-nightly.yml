@@ -42,6 +42,8 @@ dockers_v2:
       "org.opencontainers.image.version": "{{.Version}}"
       "org.opencontainers.image.source": "{{.GitURL}}"
       "org.opencontainers.image.url": "{{.GitURL}}"
+      "org.opencontainers.image.vendor": "Think Ahead Technologies"
+      "org.opencontainers.image.base.name": "gcr.io/distroless/static-debian13:nonroot"
     platforms:
       - linux/amd64
 
