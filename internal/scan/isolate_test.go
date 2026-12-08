@@ -151,3 +151,28 @@ func TestIsolate_EnricherPanicBecomesError(t *testing.T) {
 		t.Fatalf("Enrich: got %v, want ErrPanic", err)
 	}
 }
+
+// TestIsolate_RealVelesAdaptersPassThroughUnwrapped guards isVelesAdapter's
+// package-path match against a scalibr upgrade moving the convert packages:
+// wrapped veles adapters would silently drop out of scalibr's veles engine.
+func TestIsolate_RealVelesAdaptersPassThroughUnwrapped(t *testing.T) {
+	plugins, err := pl.FromNames([]string{"secrets/anthropicapikey", "secrets/anthropicapikeyworkspacevalidate"}, nil)
+	if err != nil {
+		t.Fatalf("FromNames: %v", err)
+	}
+	var extractors, enrichers int
+	for i, p := range isolate(plugins, options{}) {
+		if p != plugins[i] {
+			t.Errorf("veles adapter %s (%T) was wrapped as %T", plugins[i].Name(), plugins[i], p)
+		}
+		if asExtractor(p) != nil {
+			extractors++
+		}
+		if asEnricher(p) != nil {
+			enrichers++
+		}
+	}
+	if extractors == 0 || enrichers == 0 {
+		t.Errorf("want a real veles extractor and enricher, got %d extractors, %d enrichers", extractors, enrichers)
+	}
+}

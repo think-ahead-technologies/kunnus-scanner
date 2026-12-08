@@ -47,6 +47,9 @@ func isolate(plugins []plugin.Plugin, o options) []plugin.Plugin {
 		case isVelesAdapter(p):
 			out = append(out, p)
 		case asExtractor(p) != nil:
+			// A plugin that is both an extractor and an enricher keeps only
+			// its extractor role here. None exists today; one would need a
+			// decorator implementing both interfaces.
 			out = append(out, &safeExtractor{Extractor: asExtractor(p), maxFileSize: o.maxFileSize})
 		case asEnricher(p) != nil:
 			out = append(out, &safeEnricher{Enricher: asEnricher(p)})
@@ -73,7 +76,9 @@ func asEnricher(p plugin.Plugin) enricher.Enricher {
 
 // isVelesAdapter reports whether p is one of scalibr's veles adapters
 // (extractor/filesystem/secrets/convert, enricher/secrets/convert), which
-// scalibr type-asserts on their unexported concrete types.
+// scalibr type-asserts on their unexported concrete types. The match is by
+// package path; TestIsolate_RealVelesAdaptersPassThroughUnwrapped fails if a
+// scalibr upgrade moves them.
 func isVelesAdapter(p plugin.Plugin) bool {
 	t := reflect.TypeOf(p)
 	for t != nil && t.Kind() == reflect.Pointer {

@@ -45,14 +45,18 @@ func ManifestLicenseParser(extractorName string) (func(io.Reader) ([]string, err
 	if !ok {
 		return nil, false
 	}
-	return func(r io.Reader) (lics []string, err error) {
-		defer guard.Recover(&err, "parse "+extractorName+" manifest licence")
-		lr := safeio.LimitReader(r, safeio.MaxManifestBytes)
-		lics, err = p(lr)
-		if lr.Exceeded() {
-			return nil, &safeio.TooLargeError{Limit: lr.Limit}
-		}
-		return lics, err
+	return func(r io.Reader) ([]string, error) {
+		var lics []string
+		err := guard.Do("parse "+extractorName+" manifest licence", func() error {
+			lr := safeio.LimitReader(r, safeio.MaxManifestBytes)
+			res, err := p(lr)
+			if lr.Exceeded() {
+				return &safeio.TooLargeError{Limit: lr.Limit}
+			}
+			lics = res
+			return err
+		})
+		return lics, err // lics is only set once p returned within the bound
 	}, true
 }
 

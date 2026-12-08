@@ -470,20 +470,23 @@ func hasParser(name string) bool {
 // cut-off prefix), and a parser panic becomes an error for this one file, so
 // the survey keeps walking. Parsers stay pure (io.Reader in, result out) and
 // Survey owns the filesystem access.
-func runParser[T any](fsys fs.FS, path string, parse func(io.Reader) (T, error)) (out T, err error) {
-	defer guard.Recover(&err, "parse "+path)
-	f, err := fsys.Open(path)
-	if err != nil {
-		return out, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	lr := safeio.LimitReader(f, safeio.MaxManifestBytes)
-	out, err = parse(lr)
-	if lr.Exceeded() {
-		var zero T
-		return zero, fmt.Errorf("parse %s: %w", path, &safeio.TooLargeError{Limit: lr.Limit})
-	}
-	return out, err
+func runParser[T any](fsys fs.FS, path string, parse func(io.Reader) (T, error)) (T, error) {
+	var out T
+	err := guard.Do("parse "+path, func() error {
+		f, err := fsys.Open(path)
+		if err != nil {
+			return fmt.Errorf("open %s: %w", path, err)
+		}
+		defer func() { _ = f.Close() }()
+		lr := safeio.LimitReader(f, safeio.MaxManifestBytes)
+		res, err := parse(lr)
+		if lr.Exceeded() {
+			return fmt.Errorf("parse %s: %w", path, &safeio.TooLargeError{Limit: lr.Limit})
+		}
+		out = res
+		return err
+	})
+	return out, err // out is only set once parse returned within the bound
 }
 
 // parseFile runs the lockfile hash parser p over path (see runParser).

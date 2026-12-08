@@ -16,7 +16,6 @@ import (
 // decoder insert an unhashable map into a map[interface{}]bool, which is a
 // runtime panic that escapes yaml.Unmarshal (found by the nightly
 // FuzzParseSolution run). Upstream is archived, so the guard lives here.
-func Unmarshal(data []byte, v any) (err error) {
-	defer guard.Recover(&err, "yaml decode")
-	return yaml.Unmarshal(data, v)
+func Unmarshal(data []byte, v any) error {
+	return guard.Do("yaml decode", func() error { return yaml.Unmarshal(data, v) })
 }

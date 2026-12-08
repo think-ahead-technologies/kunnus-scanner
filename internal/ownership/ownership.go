@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"strings"
@@ -46,7 +47,8 @@ func (s Set) Owns(loc string) bool {
 //
 // The databases are untrusted input: every read is confined to the scan root
 // and to regular files (safeio), size-bounded, and each database reader runs
-// under a panic guard, so a crafted database costs only its own ownership data.
+// under a panic guard and into its own Set, so a crafted database costs
+// exactly its own ownership data and leaves no partial entries behind.
 func Scan(fsys fs.FS) Set {
 	s := Set{}
 	for _, db := range []struct {
@@ -58,13 +60,18 @@ func Scan(fsys fs.FS) Set {
 		{"rpm", scanRpm},
 		{"chisel", scanChisel},
 	} {
+		// Each database fills its own Set, merged only when its reader
+		// finished: a reader that panics halfway contributes nothing.
+		part := Set{}
 		err := guard.Do("read "+db.name+" database", func() error {
-			db.scan(fsys, s)
+			db.scan(fsys, part)
 			return nil
 		})
 		if err != nil {
 			slog.Warn("package database reader failed; ownership data incomplete", "db", db.name, "err", err)
+			continue
 		}
+		maps.Copy(s, part)
 	}
 	return s
 }
