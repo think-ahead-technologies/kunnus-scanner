@@ -184,7 +184,10 @@ func TestPlan_IncludesInstalledLanguageExtractors(t *testing.T) {
 	}{
 		{"linux detected distro", dpkgRoot, "linux", false, "os/dpkg"},
 		{"linux no distro", t.TempDir(), "linux", false, "os/apk"},
-		{"windows", t.TempDir(), "windows", true, "windows/ospackages"},
+		// A temp dir is never the live host root, so the running-system-only
+		// registry/DISM extractors may be dropped (they are, on Windows
+		// builds); the file-based chocolatey extractor must always remain.
+		{"windows", t.TempDir(), "windows", true, "os/chocolatey"},
 		{"mac", t.TempDir(), "mac", false, "os/homebrew"},
 	}
 	for _, tc := range cases {
@@ -206,6 +209,24 @@ func TestPlan_IncludesInstalledLanguageExtractors(t *testing.T) {
 			// Windows-only: capability filtering keeps it to Windows targets.
 			if names["dotnet/pe"] != tc.wantPE {
 				t.Errorf("%s: dotnet/pe present = %v, want %v", tc.targetOS, names["dotnet/pe"], tc.wantPE)
+			}
+			// Every OS extractor that does not need the running system stays
+			// in the set; the running-system-only ones follow the root (a
+			// non-host root here, so they must be absent). Keyed on each
+			// plugin's own declared requirements, this holds on every build
+			// OS: non-Windows builds compile stand-ins without the requirement.
+			if tc.targetOS == "windows" {
+				plugins, err := pl.FromNames(osfamily.WindowsPlugins(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, p := range plugins {
+					want := !p.Requirements().RunningSystem
+					if names[p.Name()] != want {
+						t.Errorf("windows non-host root: %s present = %v, want %v (RunningSystem required: %v)",
+							p.Name(), names[p.Name()], want, p.Requirements().RunningSystem)
+					}
+				}
 			}
 		})
 	}
