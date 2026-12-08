@@ -165,21 +165,15 @@ make fmt           # gofmt -s -w .
 ## Security & compliance
 
 - [EU CRA user information](https://kunnus.tech/en/docs/scanner/user-information)
-  ([German](https://kunnus.tech/docs/scanner/user-information)) — product,
-  security properties, context, conditions of use and risks per function
-  (CRA Annex II). Annex II checklist: [docs/user-information.md](docs/user-information.md).
+  ([German](https://kunnus.tech/docs/scanner/user-information)) — manufacturer,
+  product, security properties, conditions of use, support period, EU
+  Declaration of Conformity and SBOM (CRA Annex II).
 - [Security guide](https://kunnus.tech/en/docs/scanner/security-guide)
   ([German](https://kunnus.tech/docs/scanner/security-guide)) — verifying
-  downloads, least-privilege and offline operation, what data leaves the
-  machine, updating and uninstalling per installation channel.
-- [SECURITY.md](SECURITY.md) — reporting vulnerabilities, disclosure timelines
-  under the [disclosure policy](https://think-ahead.tech/security/disclosure-policy),
-  advisories and supported versions. Security updates are provided free of
-  charge until 7 August 2031.
+  downloads, secure configuration and operation, data flows, updates and
+  decommissioning.
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability.
 - [NOTICE](NOTICE) — third-party attributions.
-
-Manufacturer: Think Ahead Technologies GmbH, Sophienstraße 32, 70178 Stuttgart,
-Germany — kunnus@think-ahead.tech.
 
 ## Contributing & security
 
@@ -188,5 +182,6 @@ setup and conventions, and [docs/adding-an-ecosystem.md](docs/adding-an-ecosyste
 walks through adding support for a new ecosystem. Vulnerabilities go through
 the private channel described in [SECURITY.md](SECURITY.md), not the issue
 tracker. Release artifacts ship with SLSA Build L2 provenance, an SBOM and signed
-container images, all as GitHub artifact attestations —
-[SECURITY.md](SECURITY.md#verifying-release-artifacts) shows how to verify them.
+container images, all as GitHub artifact attestations — the
+[security guide](https://kunnus.tech/en/docs/scanner/security-guide#2-secure-installation-and-verification)
+shows how to verify them.
