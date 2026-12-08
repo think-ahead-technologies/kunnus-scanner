@@ -20,7 +20,7 @@ pipe-safe. Shell completion is built in — see [Shell completion](#shell-comple
 | Code | Meaning |
 |---|---|
 | 0 | Clean scan — every plugin ran without failure |
-| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail) |
+| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail). `upload` has its own table under [`kunnus upload`](#kunnus-upload-sbom-file) |
 
 ## Shared `sbom` flags
 
@@ -94,21 +94,61 @@ kunnus sbom container myapp:dev --source docker
 
 ## `kunnus upload <sbom-file>`
 
-Upload an SBOM file to the kunnus platform. Prints the server response to
-stdout.
+Upload a CycloneDX or SPDX JSON SBOM to the kunnus platform
+(`POST /api/sboms/upload`). Prints the server response (JSON) to stdout.
 
 | Flag | Env var | Default | Description |
 |---|---|---|---|
-| `--api-key` (required) | `KUNNUS_API_KEY` | | API key for the kunnus platform |
-| `--component-id` | `KUNNUS_COMPONENT_ID` | | Associate the SBOM with this platform component |
+| `--api-key` (required) | `KUNNUS_API_KEY` | | API key for the kunnus platform. **Set it via the env var**: a key passed as a flag is visible in process listings and shell history |
+| `--component-id` | `KUNNUS_COMPONENT_ID` | | Platform component UUID to file the SBOM under. Mutually exclusive with `--product-id` |
+| `--product-id` | `KUNNUS_PRODUCT_ID` | | Platform product UUID to file the SBOM under. Mutually exclusive with `--component-id` |
+| `--component-version` | `KUNNUS_COMPONENT_VERSION` | from the SBOM | Version the SBOM describes. Defaults to CycloneDX `metadata.component.version`, or the version of the package an SPDX document `DESCRIBES` |
+| `--source` | `KUNNUS_UPLOAD_SOURCE` | `api` | How the SBOM reached the platform: `manual_upload` \| `api` \| `github_action` \| `gitlab_ci` \| `jenkins` \| `other_ci` |
+| `--timeout` | `KUNNUS_UPLOAD_TIMEOUT` | `5m` | Abort the upload after this long (Go duration, e.g. `90s`) |
 | `--url` | `KUNNUS_UPLOAD_URL` | `https://app.kunnus.tech/api/sboms/upload` | Upload endpoint |
+| `--insecure-http` | | off | Allow a plain-`http` `--url` to a non-loopback host. Sends the key unencrypted; kunnus warns on every use |
 
 ```shell
-kunnus upload sbom.cdx.json --api-key "$KUNNUS_API_KEY" --component-id "$KUNNUS_COMPONENT_ID"
+export KUNNUS_API_KEY=...   # never on the command line
+kunnus upload sbom.cdx.json --component-id 3f2b8c1e-5d4a-4f6b-9c0e-1a2b3c4d5e6f
 ```
 
-On upload errors the response body is logged at `info` level rather than
-printed — re-run with `--verbosity info` to see it.
+`KUNNUS_COMPONENT_ID` and `KUNNUS_COMPONENT_VERSION` are shared with the `sbom`
+commands. For `upload` the id must be the **platform** component UUID; using
+that UUID for `sbom --component-id` too keeps one variable for both.
+
+**What is checked before anything is sent.** The file must be a regular file of
+at most 50 MiB that parses as CycloneDX JSON (`bomFormat: "CycloneDX"`) or SPDX
+2.x JSON (`spdxVersion: "SPDX-…"`); ids must be UUIDs, not both given; the
+source must be one of the values above; and a version must be known. A
+CycloneDX root version that merely repeats the version of the kunnus build that
+generated the SBOM — what `kunnus sbom` fills in without `--component-version` —
+does not count: pass `--component-version` in that case. Any failure exits 1
+without contacting the platform.
+
+**What is transmitted.** Exactly one `multipart/form-data` request with the
+SBOM file (field `file`, original file name), `version`, `source`, and
+`componentId` or `productId` if given — plus the `Authorization: Bearer` header.
+Nothing about the host, user or environment is added.
+
+**Transport.** HTTPS only: a plain-`http` URL is refused unless the host is
+loopback (`localhost`, `127.0.0.0/8`, `::1` — for local testing) or
+`--insecure-http` is set. Redirects are followed only within the same scheme,
+host and port, so the key never follows a redirect elsewhere or onto plain
+http. The response body read is capped at 1 MiB.
+
+**Exit codes.**
+
+| Code | Meaning |
+|---|---|
+| 0 | Uploaded. The platform answered `201` (new SBOM) or `200` (it already had this exact SBOM — `"isNew": false`) |
+| 1 | Local validation failed (nothing sent), the request failed or timed out, or the platform answered with an error status |
+
+On an error status, stderr carries the HTTP status and the platform's error
+code when it sends one (e.g. `upload failed: 422 Unprocessable Entity
+(sbom_parse_failed)`). The response body itself is logged at `info` level
+rather than printed — re-run with `--verbosity info` to see it. The API key is
+never logged.
 
 ## Shell completion
 
