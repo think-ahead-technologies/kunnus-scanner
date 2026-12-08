@@ -225,3 +225,13 @@ All flags are also readable from env vars (`KUNNUS_API_KEY`,
 
 Every release now ships with a current SBOM, and the platform flags new CVEs
 in your dependencies as they appear.
+
+**When the scan exits 1.** Exit 1 means either an error (no SBOM written) or a
+degraded scan: the SBOM was written, but some plugins failed, so it may be
+missing components. As written above, the generate step then fails the job and
+the upload is skipped, which is the recommended default: the gap is visible
+and someone looks at the plugin failures in the log before an incomplete SBOM
+replaces the last complete one on the platform. If you would rather keep
+publishing and be alerted instead, add `if: ${{ !cancelled() }}` to the upload
+step: a degraded SBOM is then uploaded while the job still shows as failed,
+and after a real error the upload fails on the missing file.

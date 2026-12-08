@@ -55,6 +55,7 @@ FUZZ_TARGETS := \
 	./internal/platformio:FuzzParseEntry \
 	./internal/platformio:FuzzParseINI \
 	./internal/vcpkg:FuzzParseManifest \
+	./internal/safeio:FuzzResolve \
 	./internal/zephyr:FuzzParseManifest
 
 all: fmt vet lint test build
