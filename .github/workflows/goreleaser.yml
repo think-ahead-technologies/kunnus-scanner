@@ -128,6 +128,13 @@ jobs:
             -v "${RUNNER_TEMP}/src:/kunnus-scanner:ro" -w /kunnus-scanner \
             -e KUNNUS_COMPONENT_ID -e KUNNUS_COMPONENT_VERSION -e KUNNUS_AUTHOR \
             "$IMAGE" sbom repo . > kunnus_sbom.cdx.json
+      - name: Keep source SBOM for the kunnus upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-source
+          path: kunnus_sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 1
       - name: Sign source SBOM
         run: cosign sign-blob --yes --bundle kunnus_sbom.cdx.json.sigstore.json kunnus_sbom.cdx.json
       - name: Attach SBOM to release
@@ -219,3 +226,57 @@ jobs:
           subject-digest: ${{ steps.platform.outputs.digest }}
           sbom-path: kunnus_sbom_image_${{ steps.platform.outputs.slug }}.cdx.json
           push-to-registry: true
+      - name: Keep image SBOM for the kunnus upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-image-${{ steps.platform.outputs.slug }}
+          path: kunnus_sbom_image_${{ steps.platform.outputs.slug }}.cdx.json
+          if-no-files-found: error
+          retention-days: 1
+  kunnus-upload:
+    # Pushes the release's SBOMs to the kunnus platform with the scanner's own
+    # `upload` command, run from the image this release just published. The
+    # repository is public, so its logs are too: the API key and the platform
+    # component UUIDs live as secrets of the `kunnus-upload` environment (masked
+    # in logs, and only reachable from jobs that name that environment), and
+    # the server's response — SBOM and version UUIDs — goes to /dev/null.
+    # The platform component UUID is passed as --component-id on purpose:
+    # KUNNUS_COMPONENT_ID means the SBOM's own component id to `kunnus sbom`,
+    # not the platform UUID `kunnus upload` expects.
+    needs: [goreleaser, image-sbom]
+    environment: kunnus-upload
+    permissions: {}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-*
+          path: sboms
+          merge-multiple: true
+      - name: Upload SBOMs to kunnus
+        env:
+          SCANNER: "${{ needs.goreleaser.outputs.image }}@${{ needs.goreleaser.outputs.digest }}"
+          KUNNUS_API_KEY: ${{ secrets.KUNNUS_API_KEY }}
+          COMPONENT_SOURCE: ${{ secrets.KUNNUS_COMPONENT_ID_SOURCE }}
+          COMPONENT_IMAGE_AMD64: ${{ secrets.KUNNUS_COMPONENT_ID_IMAGE_AMD64 }}
+          COMPONENT_IMAGE_ARM64: ${{ secrets.KUNNUS_COMPONENT_ID_IMAGE_ARM64 }}
+        run: |
+          set -euo pipefail
+          upload() {
+            local file="$1" component="$2"
+            if [[ -z "$component" ]]; then
+              echo "::error::platform component id for ${file} is not configured"
+              return 1
+            fi
+            docker run --rm -v "${PWD}/sboms:/sboms:ro" -e KUNNUS_API_KEY \
+              "$SCANNER" upload --component-id "$component" "/sboms/${file}" > /dev/null
+            echo "uploaded ${file}"
+          }
+          if [[ -z "$KUNNUS_API_KEY" ]]; then
+            echo "::error::KUNNUS_API_KEY is not configured in the kunnus-upload environment"
+            exit 1
+          fi
+          upload kunnus_sbom.cdx.json "$COMPONENT_SOURCE"
+          upload kunnus_sbom_image_linux-amd64.cdx.json "$COMPONENT_IMAGE_AMD64"
+          upload kunnus_sbom_image_linux-arm64.cdx.json "$COMPONENT_IMAGE_ARM64"
