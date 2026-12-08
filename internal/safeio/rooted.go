@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"runtime"
 	"strings"
 
 	scalibrimage "github.com/google/osv-scalibr/artifact/image/layerscanning/image"
@@ -98,10 +99,11 @@ func Resolve(fsys fs.FS, name string) (string, error) {
 			// "." would make the link's own directory appear to exist.
 			return "", &fs.PathError{Op: "resolve", Path: name, Err: fs.ErrNotExist}
 		}
-		if strings.HasPrefix(target, "/") {
+		absolute, components := splitLinkTarget(target, runtime.GOOS == "windows")
+		if absolute {
 			resolved = "." // absolute: re-anchor at the scan root, not the host root
 		}
-		pending = append(strings.Split(target, "/"), pending...)
+		pending = append(components, pending...)
 	}
 	return resolved, nil
 }
