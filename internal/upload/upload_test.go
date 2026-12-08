@@ -343,6 +343,11 @@ func TestDo_RejectedBeforeAnyRequest(t *testing.T) {
 			wantErr: ErrInvalidSource,
 		},
 		{
+			name:    "not an sbom",
+			opts:    Options{URL: srv.URL, APIKey: "k", File: writeSBOM(t, `{"hello":"world"}`)},
+			wantErr: ErrNotSBOM,
+		},
+		{
 			name:    "no version anywhere",
 			opts:    Options{URL: srv.URL, APIKey: "k", File: writeSBOM(t, cdxNoVersion)},
 			wantErr: ErrNoVersion,
@@ -371,6 +376,23 @@ func TestDo_RejectedBeforeAnyRequest(t *testing.T) {
 	}
 	if n := c.hits.Load(); n != 0 {
 		t.Errorf("server received %d requests, want 0 — validation must run before any network I/O", n)
+	}
+}
+
+func TestDo_RejectsOversizedFile(t *testing.T) {
+	srv, c := newCaptureServer(t, http.StatusCreated, "{}")
+	path := writeSBOM(t, cdxWithVersion("1.0.0"))
+	// Grow the file past the cap without writing the bytes (sparse on every
+	// filesystem the suite runs on); the size check must fire before a read.
+	if err := os.Truncate(path, MaxSBOMBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Do(context.Background(), Options{URL: srv.URL, APIKey: "k", File: path})
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	if c.hits.Load() != 0 {
+		t.Error("an oversized file must not be uploaded")
 	}
 }
 

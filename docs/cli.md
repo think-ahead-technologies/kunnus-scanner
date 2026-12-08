@@ -165,8 +165,10 @@ kunnus upload sbom.cdx.json --component-id 3f2b8c1e-5d4a-4f6b-9c0e-1a2b3c4d5e6f
 commands. For `upload` the id must be the **platform** component UUID; using
 that UUID for `sbom --component-id` too keeps one variable for both.
 
-**What is checked before anything is sent.** Ids must be UUIDs, not both
-given; the source must be one of the values above; and a version must be known. A
+**What is checked before anything is sent.** The file must be a regular file of
+at most 50 MiB that parses as CycloneDX JSON (`bomFormat: "CycloneDX"`) or SPDX
+2.x JSON (`spdxVersion: "SPDX-…"`); ids must be UUIDs, not both given; the
+source must be one of the values above; and a version must be known. A
 CycloneDX root version that merely repeats the version of the kunnus build that
 generated the SBOM — what `kunnus sbom` fills in without `--component-version` —
 does not count: pass `--component-version` in that case. Any failure exits 1

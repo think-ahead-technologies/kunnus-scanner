@@ -169,6 +169,8 @@ func TestCLI_Upload_RejectedLocally(t *testing.T) {
 	srv, c := newUploadServer(t, http.StatusCreated, "{}")
 	versioned := generateSBOM(t, "--component-version", "1.0.0")
 	unversioned := generateSBOM(t)
+	notSBOM := filepath.Join(t.TempDir(), "notes.json")
+	writeFile(t, notSBOM, `{"format":"spdx"}`)
 
 	tests := []struct {
 		name    string
@@ -186,6 +188,12 @@ func TestCLI_Upload_RejectedLocally(t *testing.T) {
 			env:     []string{"KUNNUS_API_KEY=k"},
 			args:    []string{"upload", "--url", srv.URL, unversioned},
 			wantErr: "--component-version",
+		},
+		{
+			name:    "not an sbom",
+			env:     []string{"KUNNUS_API_KEY=k"},
+			args:    []string{"upload", "--url", srv.URL, notSBOM},
+			wantErr: "not a CycloneDX or SPDX JSON SBOM",
 		},
 		{
 			name:    "both ids",

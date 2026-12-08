@@ -1,5 +1,5 @@
 // ABOUTME: Uploads an SBOM file to the Kunnus platform (POST /api/sboms/upload, multipart/form-data).
-// ABOUTME: Validates the ids and the SBOM's version before any network I/O.
+// ABOUTME: Validates the SBOM file and the ids before any network I/O.
 package upload
 
 import (
@@ -32,6 +32,11 @@ const DefaultSource = "api"
 // error HTML. Bytes beyond the cap are dropped silently.
 const MaxResponseBytes int64 = 1 << 20 // 1 MiB
 
+// MaxSBOMBytes caps the SBOM file size. The platform's request body limit is
+// 55 MiB; refusing larger files locally saves uploading bytes the server will
+// reject, and bounds the memory the pre-upload check and request body use.
+const MaxSBOMBytes int64 = 50 << 20 // 50 MiB
+
 // sources mirrors the backend's SbomSource enum (kunnus-backend-rs,
 // crates/kunnus-entities/src/component_sbom_versions.rs). The backend drops
 // an unknown value without an error, so it is validated here instead.
@@ -46,6 +51,7 @@ var (
 	ErrInvalidID      = errors.New("must be a platform UUID")
 	ErrInvalidSource  = errors.New("invalid source")
 	ErrNoVersion      = errors.New("no version given and the SBOM does not state one")
+	ErrTooLarge       = errors.New("sbom file too large")
 )
 
 // StatusError is a non-2xx response from the platform. It carries the
@@ -120,9 +126,10 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The SBOM is read here only for the version it describes; a file Inspect
-	// does not recognise simply states none.
-	info, _ := Inspect(data)
+	info, err := Inspect(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", filepath.Base(opts.File), err)
+	}
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {
 		version = info.Version
@@ -193,12 +200,31 @@ func idFields(componentID, productID string) ([][2]string, error) {
 	return fields, nil
 }
 
-// readSBOM reads the SBOM file into memory; the multipart body is built from
-// the same bytes the version was read from.
+// readSBOM reads the file, refusing anything over MaxSBOMBytes before reading
+// it and, for files that grow underneath us, while reading.
 func readSBOM(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open sbom: %w", err)
+	}
+	defer func() { _ = f.Close() }()
+
+	stat, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("stat sbom: %w", err)
+	}
+	if !stat.Mode().IsRegular() {
+		return nil, fmt.Errorf("open sbom: %s is not a regular file", filepath.Base(path))
+	}
+	if stat.Size() > MaxSBOMBytes {
+		return nil, fmt.Errorf("%w: %d bytes, limit %d", ErrTooLarge, stat.Size(), MaxSBOMBytes)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, MaxSBOMBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("read sbom: %w", err)
+	}
+	if int64(len(data)) > MaxSBOMBytes {
+		return nil, fmt.Errorf("%w: limit %d bytes", ErrTooLarge, MaxSBOMBytes)
 	}
 	return data, nil
 }
