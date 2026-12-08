@@ -37,3 +37,18 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  # goreleaser.dockerfile is the base of the published container image, so its
+  # pinned base image (tag + digest) must receive security updates too.
+  # Dependabot matches any file whose name contains "dockerfile", so the
+  # non-default filename is picked up from the repo root.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      docker:
+        patterns:
+          - "*"
