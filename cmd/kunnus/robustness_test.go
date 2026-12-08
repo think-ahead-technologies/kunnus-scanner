@@ -1,5 +1,5 @@
 // ABOUTME: Binary e2e for untrusted-input robustness: crafted YAML, per-file size limit, scan timeout, flag validation.
-// ABOUTME: Asserts exit codes and that the SBOM is (or is not) written, through the real CLI (CRA Annex I (2)(h)).
+// ABOUTME: Asserts exit codes and that the SBOM is (or is not) written, through the real CLI.
 package main_test
 
 import (

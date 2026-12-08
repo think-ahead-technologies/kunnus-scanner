@@ -1,5 +1,5 @@
 // ABOUTME: Survey must never open symlinks or special files: a lockfile linked to /dev/zero or a FIFO lockfile.
-// ABOUTME: Unix-only because it creates real symlinks and FIFOs (CRA A1-03).
+// ABOUTME: Unix-only because it creates real symlinks and FIFOs.
 
 //go:build unix
 

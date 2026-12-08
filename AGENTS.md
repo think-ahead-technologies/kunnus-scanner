@@ -551,7 +551,7 @@ that can still fill one of those fields must have run. The root component is
 exempt — its identity is the operator's own statement via flags. kunnus never
 withholds data, so a marker always means unknown, never redacted.
 
-## Untrusted input (CRA Annex I robustness)
+## Untrusted input
 
 Every scanned byte is attacker-controllable (docs/cli.md "Robustness against
 untrusted input"). Rules

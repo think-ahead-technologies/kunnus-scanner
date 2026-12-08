@@ -1,5 +1,5 @@
 // ABOUTME: Binary e2e for special files in the scan root: a lockfile symlinked to /dev/zero and a FIFO lockfile.
-// ABOUTME: Unix-only because it builds real symlinks and FIFOs (CRA A1-03).
+// ABOUTME: Unix-only because it builds real symlinks and FIFOs.
 
 //go:build unix
 

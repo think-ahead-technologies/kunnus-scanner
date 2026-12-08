@@ -1,5 +1,5 @@
 // ABOUTME: ownership.Scan over a mounted rootfs: links resolve inside the root, FIFOs and devices are never opened.
-// ABOUTME: Unix-only because it builds real symlinks and FIFOs (CRA A1-03).
+// ABOUTME: Unix-only because it builds real symlinks and FIFOs.
 
 //go:build unix
 

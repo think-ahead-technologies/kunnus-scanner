@@ -1,4 +1,4 @@
-// ABOUTME: Turns a panic in an untrusted-input parser into an ordinary error (CRA Annex I (2)(h)).
+// ABOUTME: Turns a panic in an untrusted-input parser into an ordinary error.
 // ABOUTME: Used by yamlx, the scan-seam plugin decorator and the planning-phase parsers; stdlib only.
 package guard
 

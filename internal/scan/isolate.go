@@ -1,5 +1,5 @@
 // ABOUTME: Per-plugin panic isolation and the per-file size limit, applied to every plugin at the scan seam.
-// ABOUTME: A panicking or oversized-input extractor/enricher becomes a recorded plugin failure, not a crashed scan (CRA Annex I (2)(h)).
+// ABOUTME: A panicking or oversized-input extractor/enricher becomes a recorded plugin failure, not a crashed scan.
 package scan
 
 import (

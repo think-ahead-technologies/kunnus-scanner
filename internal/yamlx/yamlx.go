@@ -1,4 +1,4 @@
-// ABOUTME: Panic-safe wrapper around gopkg.in/yaml.v3 Unmarshal for untrusted YAML (CRA Annex I (2)(a),(h)).
+// ABOUTME: Panic-safe wrapper around gopkg.in/yaml.v3 Unmarshal for untrusted YAML.
 // ABOUTME: yaml.v3 v3.0.1 panics on crafted merge keys; every kunnus YAML call site goes through here instead.
 package yamlx
 
