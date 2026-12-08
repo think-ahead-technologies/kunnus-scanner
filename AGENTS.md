@@ -38,6 +38,12 @@ encoder; the scanner library does the extraction work.
    `command`, which may know both). Plugin selection skips detection: the union
    is enabled and scalibr's per-extractor `FileRequired` decides what the image
    matches.
+   A planner that acquires something outliving `Plan` (container mode: the
+   unpacked image, staged by scalibr as `$TMPDIR/image-blob-*`) returns its
+   release function on `Plan.Close`; `runScan` defers it right after planning
+   succeeds, so cleanup runs on every exit path short of a hard kill and never
+   depends on scalibr's GC fallback. A planner that fails *after* acquiring
+   the resource releases it itself before returning the error.
    Digests that are only knowable after the scan ride on `Plan.PostScanHashes`,
    a hook the runner invokes with the resulting inventory and merges into
    `Plan.Hashes` — for modes (like container) whose digests key off the scanned
@@ -49,7 +55,7 @@ encoder; the scanner library does the extraction work.
 |---|---|---|
 | `command` | flags, modes, scan, sbom, upload | scalibr internals |
 | `mode` | detect, ecosystem, osfamily, scalibr plugin names + capabilities | encoding, uploading, CLI flags |
-| `mode/container` | image sources (registry/tarball/docker), the installed-state extractors + OS families, scalibr image opening | encoding, uploading, CLI flags |
+| `mode/container` | image sources (registry/tarball/docker), the installed-state extractors + OS families, scalibr image opening + its temp-blob lifetime (`Plan.Close`) | encoding, uploading, CLI flags |
 | `detect` | runtime.GOOS — host introspection only | scalibr, modes, scan-root inspection |
 | `ecosystem` | language markers, lockfile hash + licence + dependency-graph parsers, scalibr plugin names (as strings), the `NativeExtractor` flag for ecosystems with no scalibr plugin, the `Supersedes` rules a resolved lockfile makes redundant | scalibr APIs, modes, CLI |
 | `osfamily` | distro fingerprints + scalibr plugin imports for each family | modes, CLI, ecosystems |

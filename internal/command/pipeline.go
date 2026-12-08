@@ -65,6 +65,10 @@ func runScan(ctx context.Context, cmd *cli.Command, m mode.Mode, target string, 
 	if timeout < 0 {
 		return fmt.Errorf("--timeout: must not be negative, got %s", timeout)
 	}
+	// Release whatever the planner holds (the container mode's $TMPDIR image
+	// blob) on every exit path from here on — success, scan failure, encode
+	// failure, or a cancelled context. Only a hard kill skips it.
+	defer closePlan(plan)
 
 	var plan *mode.Plan
 	var result *scan.Result
@@ -111,6 +115,18 @@ func runScan(ctx context.Context, cmd *cli.Command, m mode.Mode, target string, 
 	}
 
 	return encodeResult(cmd, result, component, series, plan.Lifecycle, author, hashMap, plan.Licenses, plan.Graph, plan.ExtraComponents, plan.OwnedFiles)
+}
+
+// closePlan runs the plan's cleanup hook, if any. A failed cleanup does not
+// change the scan's outcome (the SBOM is already written or the scan already
+// failed), so it is reported as a warning naming what may be left behind.
+func closePlan(plan *mode.Plan) {
+	if plan == nil || plan.Close == nil {
+		return
+	}
+	if err := plan.Close(); err != nil {
+		slog.Warn("could not release scan resources; temporary files may remain in the temp directory", "error", err)
+	}
 }
 
 // runPlan dispatches to the matching scalibr scan: a container scan when the
