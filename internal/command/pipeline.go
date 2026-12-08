@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/urfave/cli/v3"
@@ -66,19 +67,38 @@ func runScan(ctx context.Context, cmd *cli.Command, m mode.Mode, target string, 
 		return fmt.Errorf("--timeout: must not be negative, got %s", timeout)
 	}
 	// Release whatever the planner holds (the container mode's $TMPDIR image
-	// blob) on every exit path from here on — success, scan failure, encode
-	// failure, or a cancelled context. Only a hard kill skips it.
-	defer closePlan(plan)
+	// blob) on every exit path — success, scan or encode failure, timeout, or
+	// a cancelled context. Only a hard kill skips it. withTimeout abandons a
+	// worker that overruns, so the plan is handed over under a lock: if
+	// runScan has already returned when planning finishes, the worker
+	// releases the plan itself.
+	var (
+		planMu   sync.Mutex
+		plan     *mode.Plan
+		returned bool
+	)
+	defer func() {
+		planMu.Lock()
+		defer planMu.Unlock()
+		returned = true
+		closePlan(plan)
+	}()
 
-	var plan *mode.Plan
 	var result *scan.Result
 	err = withTimeout(ctx, timeout, func(ctx context.Context) error {
-		var err error
-		plan, err = m.Plan(ctx, target, ov)
+		p, err := m.Plan(ctx, target, ov)
 		if err != nil {
 			return fmt.Errorf("plan %s scan: %w", m.Name(), err)
 		}
-		result, err = runPlan(ctx, plan, scan.WithMaxFileSize(maxFileSize))
+		planMu.Lock()
+		if returned {
+			planMu.Unlock()
+			closePlan(p)
+			return ctx.Err()
+		}
+		plan = p
+		planMu.Unlock()
+		result, err = runPlan(ctx, p, scan.WithMaxFileSize(maxFileSize))
 		if err != nil {
 			return fmt.Errorf("run %s scan: %w", m.Name(), err)
 		}
