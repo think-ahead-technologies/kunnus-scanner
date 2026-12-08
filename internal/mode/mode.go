@@ -66,6 +66,15 @@ type Plan struct {
 	// filesystem scan over Config.ScanRoots. Only the container mode sets it.
 	Image image.Image
 
+	// Close releases resources the planner acquired that outlive Plan — today
+	// the container mode's unpacked image, whose content blob scalibr stages in
+	// $TMPDIR as image-blob-*. nil for modes that hold nothing (repo, os). The
+	// runner calls it once the scan and encode are done, on success and on
+	// failure alike, so cleanup never depends on a garbage-collection cycle.
+	// A planner that fails after acquiring a resource releases it itself and
+	// returns no Plan.
+	Close func() error
+
 	// PostScanHashes recovers native digests that are only knowable once the
 	// scan has produced its inventory — keyed, like Hashes, by the conventional
 	// purl. nil for modes whose digests are all harvested during planning (repo,
@@ -109,6 +118,17 @@ type Overrides struct {
 	// "auto" (or empty), "remote", "tarball", or "docker". Used by container
 	// mode; ignored by the path-based modes.
 	Source string
+
+	// InsecureRegistry allows a registry pull over plaintext http. Off by
+	// default: every registry, including localhost and RFC 1918 hosts, is
+	// reached over https only. Used by container mode for remote references.
+	InsecureRegistry bool
+
+	// RequireDigest rejects a registry reference that is not pinned by digest
+	// (name@sha256:…), so a mutable tag cannot change what gets scanned. Used
+	// by container mode for remote references; tarball and docker sources are
+	// local and unaffected.
+	RequireDigest bool
 
 	// EnablePlugins adds the named scalibr plugins to the selection.
 	EnablePlugins []string
