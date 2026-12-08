@@ -5,6 +5,7 @@ package container
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -87,7 +88,9 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 	if err != nil {
 		// The image is already unpacked into $TMPDIR; no Plan reaches the
 		// runner to release it, so release it here.
-		_ = img.CleanUp()
+		if cerr := img.CleanUp(); cerr != nil {
+			slog.Warn("could not release scan resources; temporary files may remain in the temp directory", "error", cerr)
+		}
 		return nil, err
 	}
 

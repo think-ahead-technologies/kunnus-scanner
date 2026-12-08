@@ -1,4 +1,4 @@
-// ABOUTME: Binary e2e for CRA Annex I finding A1-06 in container mode: the $TMPDIR image blob is
+// ABOUTME: Binary e2e for container mode's temp files: the unpacked image blob in $TMPDIR is
 // ABOUTME: removed by kunnus itself on success and on failure, never by scalibr's GC fallback.
 package main_test
 
@@ -42,9 +42,9 @@ func imageBlobsIn(t *testing.T, dir string) []string {
 	return m
 }
 
-// TestCLI_SBOM_Container_RemovesImageBlob guards CRA Annex I audit finding
-// A1-06: the unpacked image content scalibr stages as $TMPDIR/image-blob-*
-// must be gone when kunnus exits — after a successful scan and after scans
+// TestCLI_SBOM_Container_RemovesImageBlob: the unpacked image content
+// scalibr stages as $TMPDIR/image-blob-* can be as large as the whole image
+// and must not pile up in the temp directory. It must be gone when kunnus exits — after a successful scan and after scans
 // that fail at planning or at output — removed by kunnus's own CleanUp call,
 // never by scalibr's GC fallback (which logs "removed through cleanup
 // function").
