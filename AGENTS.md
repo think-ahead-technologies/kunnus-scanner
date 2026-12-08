@@ -55,7 +55,7 @@ encoder; the scanner library does the extraction work.
 |---|---|---|
 | `command` | flags, modes, scan, sbom, upload | scalibr internals |
 | `mode` | detect, ecosystem, osfamily, scalibr plugin names + capabilities | encoding, uploading, CLI flags |
-| `mode/container` | image sources (registry/tarball/docker), the installed-state extractors + OS families, scalibr image opening + its temp-blob lifetime (`Plan.Close`) | encoding, uploading, CLI flags |
+| `mode/container` | image sources (registry/tarball/docker), registry transport policy (https-only unless opted out, digest pinning), the installed-state extractors + OS families, scalibr image opening + its temp-blob lifetime (`Plan.Close`) | encoding, uploading, CLI flags |
 | `detect` | runtime.GOOS — host introspection only | scalibr, modes, scan-root inspection |
 | `ecosystem` | language markers, lockfile hash + licence + dependency-graph parsers, scalibr plugin names (as strings), the `NativeExtractor` flag for ecosystems with no scalibr plugin, the `Supersedes` rules a resolved lockfile makes redundant | scalibr APIs, modes, CLI |
 | `osfamily` | distro fingerprints + scalibr plugin imports for each family | modes, CLI, ecosystems |

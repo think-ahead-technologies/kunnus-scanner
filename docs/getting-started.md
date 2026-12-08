@@ -147,6 +147,11 @@ kunnus sbom container myapp:dev --source docker                # local docker da
 Each component in the result carries per-layer attribution: which image layer
 introduced it.
 
+Registries are contacted over https only — also on `localhost` and private
+network addresses. Pass `--insecure-registry` for a registry that speaks
+plain http, and `--require-digest` in pipelines that must scan exactly the
+image they name (`app@sha256:…`) rather than whatever a tag points at today.
+
 ## Reading the output
 
 The SBOM is a [CycloneDX 1.6](https://cyclonedx.org/) JSON document,

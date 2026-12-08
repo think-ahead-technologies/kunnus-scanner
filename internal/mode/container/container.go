@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -79,7 +80,12 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 	}
 
 	src := resolveSource(target, sourceFromOverrides(ov))
-	img, err := openImage(ctx, target, src)
+	if ov.RequireDigest && src == SourceRemote {
+		if err := requireDigest(target); err != nil {
+			return nil, err
+		}
+	}
+	img, err := openImage(ctx, target, src, ov.InsecureRegistry)
 	if err != nil {
 		return nil, fmt.Errorf("open image: %w", err)
 	}
@@ -191,7 +197,7 @@ func resolveSource(ref string, src Source) Source {
 	return SourceRemote
 }
 
-func openImage(ctx context.Context, ref string, src Source) (*scalibrimage.Image, error) {
+func openImage(ctx context.Context, ref string, src Source, insecure bool) (*scalibrimage.Image, error) {
 	cfg := &scalibrimage.Config{
 		MaxFileBytes:    maxFileBytes,
 		MaxSymlinkDepth: maxSymlinkDepth,
@@ -210,7 +216,7 @@ func openImage(ctx context.Context, ref string, src Source) (*scalibrimage.Image
 		}
 		return img, nil
 	case SourceRemote:
-		img, err := scalibrimage.FromRemoteName(ref, cfg, remote.WithContext(ctx))
+		img, err := pullRemote(ctx, ref, cfg, insecure)
 		if err != nil {
 			return nil, fmt.Errorf("pull image %q: %w", ref, err)
 		}
@@ -218,6 +224,70 @@ func openImage(ctx context.Context, ref string, src Source) (*scalibrimage.Image
 	default:
 		return nil, fmt.Errorf("unknown image source %q", src)
 	}
+}
+
+// requireDigest rejects a registry reference that is not pinned by digest.
+// A tag is mutable: the registry can serve different content under it on the
+// next pull. A digest reference makes go-containerregistry verify that the
+// manifest it receives hashes to the requested digest (layer blobs are always
+// digest-verified), so the scanned bytes are exactly the ones named.
+func requireDigest(target string) error {
+	if _, err := name.NewDigest(target); err != nil {
+		return fmt.Errorf("--require-digest: %q is not pinned by digest (want <name>@sha256:<hex>): %w", target, err)
+	}
+	return nil
+}
+
+// pullRemote fetches ref from its registry and unpacks it for layer scanning.
+//
+// Transport security is decided here rather than left to go-containerregistry's
+// defaults, which talk plain http to any registry on localhost, a loopback
+// address, *.local, or an RFC 1918 address. By default every request is
+// upgraded to https (httpsOnly), so a registry is only ever reached over TLS
+// with certificate verification; a plaintext-only registry then fails with a
+// TLS error instead of being used silently. insecure (--insecure-registry)
+// restores plaintext as an explicit opt-in for every registry: https is tried
+// first and http is the fallback.
+func pullRemote(ctx context.Context, ref string, cfg *scalibrimage.Config, insecure bool) (*scalibrimage.Image, error) {
+	var nameOpts []name.Option
+	opts := []remote.Option{remote.WithContext(ctx)}
+	if insecure {
+		nameOpts = append(nameOpts, name.Insecure)
+	} else {
+		opts = append(opts, remote.WithTransport(httpsOnly{next: remote.DefaultTransport}))
+	}
+	parsed, err := name.ParseReference(ref, nameOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("parse image reference: %w", err)
+	}
+	v1img, err := remote.Image(parsed, opts...)
+	if err != nil {
+		if !insecure && parsed.Context().Scheme() == "http" {
+			return nil, fmt.Errorf("%w (registry %s was contacted over https only; pass --insecure-registry to allow plaintext http)", err, parsed.Context().RegistryStr())
+		}
+		return nil, err
+	}
+	return scalibrimage.FromV1Image(v1img, cfg)
+}
+
+// httpsOnly is an http.RoundTripper that upgrades every plaintext request to
+// https before handing it on. It covers the registry API, the token endpoint
+// named in the registry's auth challenge, and any blob-storage redirect alike,
+// so no hop of an image pull can fall back to cleartext.
+type httpsOnly struct {
+	next http.RoundTripper
+}
+
+func (t httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme == "https" {
+		return t.next.RoundTrip(req)
+	}
+	if req.URL.Scheme != "http" {
+		return nil, fmt.Errorf("refusing %s request to %s: only https is allowed", req.URL.Scheme, req.URL.Host)
+	}
+	up := req.Clone(req.Context())
+	up.URL.Scheme = "https"
+	return t.next.RoundTrip(up)
 }
 
 // buildConfig selects each ecosystem's installed-state extractor, every Linux

@@ -1,15 +1,24 @@
-// ABOUTME: Binary e2e for container mode's temp files: the unpacked image blob in $TMPDIR is
-// ABOUTME: removed by kunnus itself on success and on failure, never by scalibr's GC fallback.
+// ABOUTME: Binary e2e for the CRA Annex I fixes in container mode: deterministic image-blob cleanup
+// ABOUTME: and https-only registry pulls.
 package main_test
 
 import (
 	"context"
+	"io"
+	"log"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
 // runKunnusEnv is runKunnus with extra environment variables (KEY=VALUE).
@@ -86,4 +95,70 @@ func TestCLI_SBOM_Container_RemovesImageBlob(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestCLI_SBOM_Container_RegistryTransport guards CRA Annex I audit finding
+// A1-19 through the real binary: a registry on a loopback address speaking
+// plain http is refused by default (go-containerregistry alone would use
+// cleartext for it), accepted with --insecure-registry, and --require-digest
+// refuses a mutable tag while accepting a digest reference.
+func TestCLI_SBOM_Container_RegistryTransport(t *testing.T) {
+	srv := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
+	t.Cleanup(srv.Close)
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	img, err := mutate.AppendLayers(empty.Image, layerFromFiles(t, map[string]string{
+		"etc/os-release":       "ID=alpine\nVERSION_ID=3.18.4\n",
+		"lib/apk/db/installed": "P:musl\nV:1.2.4-r2\nA:x86_64\no:musl\n",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagRef := host + "/kunnus/fixture:v1"
+	ref, err := name.ParseReference(tagRef, name.Insecure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, img); err != nil {
+		t.Fatalf("push fixture: %v", err)
+	}
+	digest, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digestRef := host + "/kunnus/fixture@" + digest.String()
+
+	scan := func(t *testing.T, flags ...string) (string, error) {
+		t.Helper()
+		outPath := filepath.Join(t.TempDir(), "sbom.json")
+		args := append([]string{"sbom", "container", "--source", "remote", "--output", outPath}, flags...)
+		_, stderr, err := runKunnusEnv(t, tempDirEnv(t.TempDir()), args...)
+		return stderr, err
+	}
+
+	t.Run("plaintext refused by default", func(t *testing.T) {
+		stderr, err := scan(t, tagRef)
+		if err == nil {
+			t.Fatal("pull from a plaintext registry succeeded without --insecure-registry")
+		}
+		if !strings.Contains(stderr, "--insecure-registry") {
+			t.Errorf("error should point at --insecure-registry:\n%s", stderr)
+		}
+	})
+	t.Run("insecure-registry opt-in", func(t *testing.T) {
+		if stderr, err := scan(t, "--insecure-registry", tagRef); err != nil {
+			t.Fatalf("pull with --insecure-registry: %v\n%s", err, stderr)
+		}
+	})
+	t.Run("require-digest refuses a tag", func(t *testing.T) {
+		stderr, err := scan(t, "--insecure-registry", "--require-digest", tagRef)
+		if err == nil || !strings.Contains(stderr, "--require-digest") {
+			t.Fatalf("want a --require-digest refusal, got err=%v\n%s", err, stderr)
+		}
+	})
+	t.Run("require-digest accepts a digest", func(t *testing.T) {
+		if stderr, err := scan(t, "--insecure-registry", "--require-digest", digestRef); err != nil {
+			t.Fatalf("digest reference with --require-digest: %v\n%s", err, stderr)
+		}
+	})
 }
