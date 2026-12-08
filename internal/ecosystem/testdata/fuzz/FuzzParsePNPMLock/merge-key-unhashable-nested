@@ -1,0 +1,2 @@
+go test fuzz v1
+string("lockfileVersion: '6.0'\npackages:\n  << :\n   <<:\n  ? </(:on:!  << : 4B\n  /< : 4B\n")

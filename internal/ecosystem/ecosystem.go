@@ -13,9 +13,11 @@ import (
 
 	"github.com/think-ahead/kunnus-scanner/internal/fswalk"
 	"github.com/think-ahead/kunnus-scanner/internal/graph"
+	"github.com/think-ahead/kunnus-scanner/internal/guard"
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
 	"github.com/think-ahead/kunnus-scanner/internal/license"
 	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Ecosystem captures everything kunnus knows about one language ecosystem:
@@ -356,8 +358,13 @@ var licenseParsersByFilename = indexByFilename(all, func(eco *Ecosystem, add fun
 // filesystem.
 //
 // Per-parser failures are logged at warn level via slog.Default() but never
-// fail the walk — a single broken lockfile must not block SBOM output.
-// Permission errors on subtrees are skipped, not surfaced.
+// fail the walk — a single broken lockfile must not block SBOM output. That
+// includes a parser that panics or a file over safeio.MaxManifestBytes: both
+// become a logged error for that one file. Only regular files are parsed:
+// a symlink (which could point at /dev/zero or outside the scan root), FIFO or
+// device is still counted as a detection marker but never opened — the same
+// rule scalibr's own walk applies. Permission errors on subtrees are skipped,
+// not surfaced.
 func Survey(fsys fs.FS) (ecosystems []string, digests hashes.Map, licenses license.Map, deps graph.Map, superseded []string) {
 	digests = make(hashes.Map)
 	licenses = make(license.Map)
@@ -388,6 +395,15 @@ func Survey(fsys fs.FS) (ecosystems []string, digests hashes.Map, licenses licen
 		}
 		for i := range supersedeRules {
 			trackers[i].observe(&supersedeRules[i], pathpkg.Dir(path), name)
+		}
+		if !d.Type().IsRegular() {
+			if hasParser(name) {
+				slog.Warn("skipping non-regular file; only regular files are parsed",
+					"path", path,
+					"type", d.Type().String(),
+				)
+			}
+			return nil
 		}
 		if p, ok := parsersByFilename[name]; ok {
 			m, perr := parseFile(fsys, path, p)
@@ -440,38 +456,47 @@ func Survey(fsys fs.FS) (ecosystems []string, digests hashes.Map, licenses licen
 	return ecosystems, digests, licenses, deps, pluginset.Union(supersededLists...)
 }
 
-// parseFile opens path within fsys and runs the lockfile parser over its
-// contents, so parsers stay pure (io.Reader in, hashes out) and Survey owns the
-// filesystem access.
-func parseFile(fsys fs.FS, path string, p *Parser) (hashes.Map, error) {
-	f, err := fsys.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	return p.Parse(f)
+// hasParser reports whether any hash, licence or graph parser reads name.
+func hasParser(name string) bool {
+	_, h := parsersByFilename[name]
+	_, l := licenseParsersByFilename[name]
+	_, g := graphParsersByFilename[name]
+	return h || l || g
 }
 
-// parseLicenseFile opens path within fsys and runs the licence parser over its
-// contents, mirroring parseFile so licence parsers stay pure (io.Reader in,
-// license.Map out) and Survey owns the filesystem access.
-func parseLicenseFile(fsys fs.FS, path string, p *LicenseParser) (license.Map, error) {
-	f, err := fsys.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer func() { _ = f.Close() }()
-	return p.Parse(f)
-}
-
-// parseGraphFile opens path within fsys and runs the dependency-graph parser
-// over its contents, so parsers stay pure (io.Reader in, edges out) and
+// runParser opens path within fsys and runs parse over at most
+// safeio.MaxManifestBytes of it. A larger file is an explicit
+// *safeio.TooLargeError (even when the parser itself would have accepted the
+// cut-off prefix), and a parser panic becomes an error for this one file, so
+// the survey keeps walking. Parsers stay pure (io.Reader in, result out) and
 // Survey owns the filesystem access.
-func parseGraphFile(fsys fs.FS, path string, p *GraphParser) (graph.Map, error) {
+func runParser[T any](fsys fs.FS, path string, parse func(io.Reader) (T, error)) (out T, err error) {
+	defer guard.Recover(&err, "parse "+path)
 	f, err := fsys.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return out, fmt.Errorf("open %s: %w", path, err)
 	}
 	defer func() { _ = f.Close() }()
-	return p.Parse(f)
+	lr := safeio.LimitReader(f, safeio.MaxManifestBytes)
+	out, err = parse(lr)
+	if lr.Exceeded() {
+		var zero T
+		return zero, fmt.Errorf("parse %s: %w", path, &safeio.TooLargeError{Limit: lr.Limit})
+	}
+	return out, err
+}
+
+// parseFile runs the lockfile hash parser p over path (see runParser).
+func parseFile(fsys fs.FS, path string, p *Parser) (hashes.Map, error) {
+	return runParser(fsys, path, p.Parse)
+}
+
+// parseLicenseFile runs the lockfile licence parser p over path (see runParser).
+func parseLicenseFile(fsys fs.FS, path string, p *LicenseParser) (license.Map, error) {
+	return runParser(fsys, path, p.Parse)
+}
+
+// parseGraphFile runs the dependency-graph parser p over path (see runParser).
+func parseGraphFile(fsys fs.FS, path string, p *GraphParser) (graph.Map, error) {
+	return runParser(fsys, path, p.Parse)
 }

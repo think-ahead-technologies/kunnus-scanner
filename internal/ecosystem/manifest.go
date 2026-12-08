@@ -14,6 +14,9 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem/language/lua/luarocks"
 	"github.com/google/osv-scalibr/extractor/filesystem/language/python/wheelegg"
 	"github.com/google/osv-scalibr/extractor/filesystem/language/ruby/gemspec"
+
+	"github.com/think-ahead/kunnus-scanner/internal/guard"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // manifestLicenseParsers maps a scalibr extractor name to the parser that reads
@@ -33,9 +36,24 @@ var manifestLicenseParsers = map[string]func(io.Reader) ([]string, error){
 // ManifestLicenseParser returns the parser for the per-package manifest produced
 // by the named extractor, or (nil, false) if that extractor's packages carry no
 // parseable manifest licence.
+//
+// The returned parser reads at most safeio.MaxManifestBytes (more is an
+// explicit *safeio.TooLargeError) and turns a parser panic into an error, so
+// one crafted manifest costs only its own package's licence.
 func ManifestLicenseParser(extractorName string) (func(io.Reader) ([]string, error), bool) {
 	p, ok := manifestLicenseParsers[extractorName]
-	return p, ok
+	if !ok {
+		return nil, false
+	}
+	return func(r io.Reader) (lics []string, err error) {
+		defer guard.Recover(&err, "parse "+extractorName+" manifest licence")
+		lr := safeio.LimitReader(r, safeio.MaxManifestBytes)
+		lics, err = p(lr)
+		if lr.Exceeded() {
+			return nil, &safeio.TooLargeError{Limit: lr.Limit}
+		}
+		return lics, err
+	}, true
 }
 
 // parsePackageJSONLicense extracts licences from a package.json. It handles the

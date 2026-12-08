@@ -9,12 +9,12 @@ import (
 	"path"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
 // Name is the scalibr plugin name for the Zephyr extractor. It is a
@@ -130,7 +130,7 @@ func parseManifest(r io.Reader) []pkgSpec {
 		return nil
 	}
 	var m westManifest
-	if err := yaml.Unmarshal(data, &m); err != nil {
+	if err := yamlx.Unmarshal(data, &m); err != nil {
 		return nil
 	}
 

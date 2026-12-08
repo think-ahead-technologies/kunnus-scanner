@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Name is the scalibr plugin name for the git-submodule extractor. It is a
@@ -119,13 +122,18 @@ func parseGitmodules(r io.Reader) []submodule {
 // directory, an undecodable index — yields nil, and the caller emits
 // versionless components instead.
 func submoduleSHAs(fsys fs.FS, dir string) map[string]string {
-	f, err := fsys.Open(path.Join(dir, ".git", "index"))
+	name := path.Join(dir, ".git", "index")
+	f, err := safeio.Open(fsys, name)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
 	var idx index.Index
-	if err := index.NewDecoder(f).Decode(&idx); err != nil {
+	lr := safeio.LimitReader(f, safeio.MaxPackageDBBytes)
+	if err := index.NewDecoder(lr).Decode(&idx); err != nil {
+		if lr.Exceeded() {
+			slog.Warn("git index exceeds size limit; submodule versions omitted", "path", name, "limit", lr.Limit)
+		}
 		return nil
 	}
 	shas := make(map[string]string)

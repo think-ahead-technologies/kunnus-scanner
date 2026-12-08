@@ -5,6 +5,7 @@ package vendored
 import (
 	"crypto/md5" //nolint:gosec // file fingerprint, not security
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -71,6 +72,11 @@ type Hit struct {
 //   - File read failures are logged at warn level via slog.Default() and the
 //     file is skipped. The survey never aborts on a single bad file.
 //   - WalkDir errors on subtrees are silently skipped (permission errors etc.).
+//
+// Only regular files are hashed, and every read goes through an os.Root at
+// scanRoot: a source file that is a symlink (to /dev/zero, a FIFO, or a host
+// file outside the tree) is neither opened nor counted, so no digest of a file
+// outside the scanned tree can reach the SBOM.
 func Survey(scanRoot string) ([]Hit, hashes.Map) {
 	digests := make(hashes.Map)
 
@@ -78,6 +84,11 @@ func Survey(scanRoot string) ([]Hit, hashes.Map) {
 	if err != nil {
 		return nil, digests
 	}
+	root, err := os.OpenRoot(abs)
+	if err != nil {
+		return nil, digests
+	}
+	defer func() { _ = root.Close() }()
 
 	// First pass: locate candidate library directories. We find them in a
 	// dedicated walk because the hashing pass needs to descend into a single
@@ -87,7 +98,7 @@ func Survey(scanRoot string) ([]Hit, hashes.Map) {
 
 	hits := make([]Hit, 0, len(candidates))
 	for _, libDir := range candidates {
-		fileHashes, hasCpp := hashLib(libDir)
+		fileHashes, hasCpp := hashLib(root, abs, libDir)
 		if !hasCpp {
 			continue
 		}
@@ -173,7 +184,7 @@ func findCandidates(abs string) []string {
 //
 // .git subtrees and nested vendored-name containers inside the library are
 // skipped to avoid double-counting.
-func hashLib(libDir string) ([]hashes.Hash, bool) {
+func hashLib(root *os.Root, abs, libDir string) ([]hashes.Hash, bool) {
 	var out []hashes.Hash
 	hasCpp := false
 	capped := false
@@ -207,12 +218,21 @@ func hashLib(libDir string) ([]hashes.Hash, bool) {
 		if _, ok := cppFileExts[ext]; !ok {
 			return nil
 		}
+		// d.Type() comes from lstat: a symlink, FIFO or device named *.c is
+		// skipped before anything opens it.
+		if !d.Type().IsRegular() {
+			return nil
+		}
 		hasCpp = true
 		rel, rerr := filepath.Rel(libDir, path)
 		if rerr != nil {
 			return nil
 		}
-		hex, herr := md5File(path)
+		rootRel, rerr := filepath.Rel(abs, path)
+		if rerr != nil {
+			return nil
+		}
+		hex, herr := md5File(root, rootRel)
 		if herr != nil {
 			slog.Warn("vendored md5 failed", "path", path, "err", herr)
 			return nil
@@ -233,12 +253,21 @@ func hashLib(libDir string) ([]hashes.Hash, bool) {
 	return out, hasCpp
 }
 
-func md5File(path string) (string, error) {
-	f, err := os.Open(path)
+// md5File hashes rel inside root. os.Root refuses any path that would leave
+// the scan root, so a file swapped for an outward symlink after the walk saw
+// it is still not read; the handle is re-checked to be a regular file.
+func md5File(root *os.Root, rel string) (string, error) {
+	f, err := root.Open(rel)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = f.Close() }()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		if err == nil {
+			err = fmt.Errorf("%s: not a regular file", rel)
+		}
+		return "", err
+	}
 	h := md5.New() //nolint:gosec
 	if _, err := io.Copy(h, f); err != nil {
 		return "", err

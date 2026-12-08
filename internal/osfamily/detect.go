@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"regexp"
 	"strings"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // LinuxDistroFamilies inspects the filesystem root fsys and returns the distro
@@ -100,7 +102,7 @@ var numericVersionRe = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 // numericVersionFile returns the trimmed content of name in fsys when it is a
 // concrete numeric version, or ok=false when the file is absent or non-numeric.
 func numericVersionFile(fsys fs.FS, name string) (string, bool) {
-	b, err := fs.ReadFile(fsys, name)
+	b, err := safeio.ReadFile(fsys, name, safeio.MaxManifestBytes)
 	if err != nil {
 		return "", false
 	}
@@ -128,15 +130,20 @@ func parseOSReleaseIDs(fsys fs.FS) []string {
 
 // parseOSRelease parses etc/os-release from fsys into its key/value pairs, with
 // surrounding quotes stripped from values. Returns nil when the file is absent.
+//
+// The file is opened through safeio: a symlink resolves inside the scan root
+// (in a mounted firmware image an absolute etc/os-release link names the
+// image's own /usr/lib/os-release, not the host's), and a FIFO or device is
+// refused instead of blocking or streaming forever.
 func parseOSRelease(fsys fs.FS) map[string]string {
-	f, err := fsys.Open("etc/os-release")
+	f, err := safeio.Open(fsys, "etc/os-release")
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = f.Close() }()
 
 	out := make(map[string]string)
-	scanner := bufio.NewScanner(f)
+	scanner := bufio.NewScanner(safeio.LimitReader(f, safeio.MaxManifestBytes))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -160,7 +167,9 @@ func parseOSReleaseValue(v string) string {
 	return v
 }
 
+// exists reports whether name is present inside the scan root. Links resolve
+// inside the root, so a fingerprint path symlinked to an absolute location
+// cannot be satisfied by the scanning host's own filesystem.
 func exists(fsys fs.FS, name string) bool {
-	_, err := fs.Stat(fsys, name)
-	return err == nil
+	return safeio.Exists(fsys, name)
 }

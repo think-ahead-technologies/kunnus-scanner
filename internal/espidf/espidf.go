@@ -16,6 +16,9 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
+	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
 // Name is the scalibr plugin name for the ESP-IDF extractor. It is a
@@ -108,8 +111,9 @@ type pkgSpec struct {
 // the lock covers this manifest's components with exact versions.
 func lockExistsAbove(fsys fs.FS, dir string) bool {
 	for range maxLockSearchDepth {
-		if f, err := fsys.Open(path.Join(dir, lockName)); err == nil {
-			_ = f.Close()
+		// An existence check, not an open: opening a FIFO named
+		// dependencies.lock would block the scan.
+		if safeio.Exists(fsys, path.Join(dir, lockName)) {
 			return true
 		}
 		if dir == "." {
@@ -134,7 +138,7 @@ type espidfLock struct {
 // records only registry/idf sources by name.
 func parseLock(r io.Reader) []pkgSpec {
 	var lock espidfLock
-	if err := yaml.Unmarshal(readAll(r), &lock); err != nil {
+	if err := yamlx.Unmarshal(readAll(r), &lock); err != nil {
 		return nil
 	}
 	var specs []pkgSpec
@@ -169,7 +173,7 @@ type manifestDep struct {
 // other kunnus extractor (github.com → pkg:github, else pkg:generic).
 func parseManifest(r io.Reader) []pkgSpec {
 	var m espidfManifest
-	if err := yaml.Unmarshal(readAll(r), &m); err != nil {
+	if err := yamlx.Unmarshal(readAll(r), &m); err != nil {
 		return nil
 	}
 	var specs []pkgSpec

@@ -26,10 +26,15 @@ type Result struct {
 // warn level via slog.Default() and surfaced as Result.PluginStatuses; an
 // error is returned only when the scan as a whole failed (bad config, no scan
 // root, etc.).
-func Run(ctx context.Context, cfg *scalibr.ScanConfig) (*Result, error) {
+//
+// Every extractor and enricher runs isolated (see isolate): a plugin that
+// panics, or an extractor handed a file over the WithMaxFileSize limit, is
+// recorded as a plugin failure and the scan carries on.
+func Run(ctx context.Context, cfg *scalibr.ScanConfig, opts ...Option) (*Result, error) {
 	if cfg == nil {
 		return nil, errors.New("nil ScanConfig")
 	}
+	cfg = isolated(cfg, opts)
 
 	res := scalibr.New().Scan(ctx, cfg)
 	if res == nil {
@@ -50,13 +55,14 @@ func Run(ctx context.Context, cfg *scalibr.ScanConfig) (*Result, error) {
 // returned only when the scan as a whole failed.
 //
 // Together with Run, this is the only place that invokes a scalibr scan.
-func RunContainer(ctx context.Context, img image.Image, cfg *scalibr.ScanConfig) (*Result, error) {
+func RunContainer(ctx context.Context, img image.Image, cfg *scalibr.ScanConfig, opts ...Option) (*Result, error) {
 	if cfg == nil {
 		return nil, errors.New("nil ScanConfig")
 	}
 	if img == nil {
 		return nil, errors.New("nil image")
 	}
+	cfg = isolated(cfg, opts)
 
 	res, err := scalibr.New().ScanContainer(ctx, img, cfg)
 	if err != nil {
@@ -71,6 +77,18 @@ func RunContainer(ctx context.Context, img image.Image, cfg *scalibr.ScanConfig)
 	}
 
 	return resultFrom(res), nil
+}
+
+// isolated returns a shallow copy of cfg whose plugins are wrapped by isolate,
+// leaving the caller's config untouched.
+func isolated(cfg *scalibr.ScanConfig, opts []Option) *scalibr.ScanConfig {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+	c := *cfg
+	c.Plugins = isolate(cfg.Plugins, o)
+	return &c
 }
 
 // resultFrom logs any per-plugin failures at warn level and wraps the scalibr
