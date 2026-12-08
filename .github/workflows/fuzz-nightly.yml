@@ -15,6 +15,11 @@ name: Fuzz nightly
 # rather than one PR. That is worth it — the search is the part that finds bugs,
 # and a false alarm on an unattended nightly costs nothing, where the same
 # flake on a PR gate cost a re-run (golang/go#48157).
+#
+# An unattended nightly is only worth running if its failures are seen: a red
+# scheduled run notifies nobody in particular, and the sweep stayed red for
+# weeks unnoticed. So a failing scheduled sweep opens (or comments on) one
+# tracking issue labelled `cra`, naming the failing targets and the run.
 on:
   schedule:
     # work days, offset from the nightly image build so they do not contend
@@ -41,6 +46,8 @@ jobs:
       contents: read
     name: Fuzz sweep
     runs-on: ubuntu-latest
+    outputs:
+      failed: ${{ steps.sweep.outputs.failed }}
     # 41 targets at the scheduled budget, plus per-target compile overhead.
     timeout-minutes: 180
     steps:
@@ -72,12 +79,21 @@ jobs:
             fuzz-corpus-${{ runner.os }}-
 
       - name: Run the sweep
+        id: sweep
         shell: bash
         env:
           # A dispatch may ask for longer; the schedule stays modest so a
           # nightly is ~40 minutes of runner time rather than a few hours.
           FUZZTIME: ${{ inputs.fuzztime || '60s' }}
-        run: make fuzz-sweep FUZZTIME="$FUZZTIME"
+        # The failing target names (from the Makefile's FUZZ_TARGETS, not from
+        # fuzz input) go to a job output for the issue below.
+        run: |
+          set -o pipefail
+          status=0
+          make fuzz-sweep FUZZTIME="$FUZZTIME" 2>&1 | tee "${RUNNER_TEMP}/fuzz.log" || status=$?
+          failed=$(sed -n 's/^fuzz-sweep: failing targets://p' "${RUNNER_TEMP}/fuzz.log" | tr -cd 'A-Za-z0-9_./: ')
+          echo "failed=${failed}" >> "$GITHUB_OUTPUT"
+          exit "$status"
 
       # Saved as its own step rather than by actions/cache's post-job hook,
       # which runs only when the job succeeds. The sweep fails exactly when it
@@ -116,3 +132,37 @@ jobs:
           path: internal/**/testdata/fuzz/**
           if-no-files-found: ignore
           retention-days: 30
+
+  report:
+    # Opens one tracking issue for a failing scheduled sweep, or comments on it
+    # while it stays open, so a red nightly cannot go unnoticed. Manual
+    # dispatches are someone watching already and do not file issues.
+    needs: [fuzz]
+    if: failure() && github.event_name == 'schedule'
+    permissions:
+      issues: write # to open or comment on the tracking issue
+    name: Report failing sweep
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          FAILED: ${{ needs.fuzz.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="Nightly fuzz sweep is failing"
+          body=$(printf '%s\n\n%s\n\n%s\n%s\n' \
+            "The scheduled fuzz sweep failed: ${RUN_URL}" \
+            "Failing targets:${FAILED:- (none reported; see the run log)}" \
+            "Reproducers are attached to the run as the \`fuzz-reproducers\` artifact." \
+            "Commit each one under the package's testdata/fuzz/<Target>/ together with the fix, so it stays a regression test.")
+          number=$(gh issue list --state open --label cra --search "\"${title}\" in:title" --json number,title \
+            --jq "[.[] | select(.title == \"${title}\")][0].number // empty")
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --label cra --body "$body"
+          fi
