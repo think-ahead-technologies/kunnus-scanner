@@ -1,0 +1,45 @@
+name: govulncheck
+
+# Known-vulnerability gate (EU CRA Annex I Part I (2)(a), Part II (2),(3)):
+# fails when our code reaches a vulnerable symbol in a dependency or in the
+# standard library of the Go toolchain the release is built with. Runs on every
+# change, and daily on main so an advisory published against unchanged code
+# turns the build red instead of waiting for the next PR. goreleaser.yml runs
+# the same check as a gate before anything is published.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  schedule:
+    # daily at 05:23 UTC
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Restrict jobs in this workflow to have no permissions by default; permissions
+# should be granted per job as needed using a dedicated `permissions` block
+permissions: {}
+
+jobs:
+  govulncheck:
+    permissions:
+      contents: read
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+      - name: Run govulncheck action
+        uses: ./.github/workflows/govulncheck-action

@@ -10,7 +10,29 @@ on:
 permissions: {}
 
 jobs:
+  govulncheck:
+    # Release gate (EU CRA Annex I Part I (2)(a)): nothing is built, signed or
+    # published while the tagged source reaches a known vulnerability. Same
+    # setup-go inputs as the goreleaser job, so the standard library checked is
+    # the one the release binaries are built with.
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: "go.mod"
+          check-latest: true
+          cache: false
+      - name: Run govulncheck action
+        uses: ./.github/workflows/govulncheck-action
   goreleaser:
+    needs: [govulncheck]
     outputs:
       image: ${{ steps.artifacts.outputs.image }}
       digest: ${{ steps.artifacts.outputs.digest }}

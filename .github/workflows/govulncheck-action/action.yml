@@ -1,0 +1,24 @@
+name: govulncheck
+description: "Fails when the module or the Go toolchain has a known vulnerability that the code actually reaches (govulncheck)"
+
+inputs:
+  govulncheck-version:
+    description: "Pinned golang.org/x/vuln version to run"
+    required: false
+    # Pinned rather than @latest so a scanner change can't silently alter the
+    # gate; the version is verified against the Go checksum database on run.
+    default: "v1.10.0"
+
+runs:
+  using: composite
+  steps:
+    - name: Run govulncheck (pinned)
+      shell: bash
+      env:
+        GOVULNCHECK_VERSION: ${{ inputs.govulncheck-version }}
+      # Source mode reports only vulnerabilities whose symbols are reachable
+      # from our code (exit 3), covering both third-party modules and the
+      # standard library of the toolchain setup-go installed — i.e. the one the
+      # release is built with. Imported-but-unreached findings are listed for
+      # information and do not fail the job.
+      run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" -show verbose ./...
