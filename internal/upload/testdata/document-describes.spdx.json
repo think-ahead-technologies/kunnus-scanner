@@ -1,0 +1,26 @@
+{
+  "spdxVersion": "SPDX-2.2",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "sensor-firmware",
+  "documentNamespace": "https://example.com/spdxdocs/sensor-firmware-0.9.0-1b7e",
+  "documentDescribes": ["SPDXRef-Package-sensor-firmware"],
+  "creationInfo": {
+    "creators": ["Tool: example-generator-1.0"],
+    "created": "2026-01-15T10:00:00Z"
+  },
+  "packages": [
+    {
+      "name": "mbedtls",
+      "SPDXID": "SPDXRef-Package-mbedtls",
+      "versionInfo": "3.6.2",
+      "downloadLocation": "NOASSERTION"
+    },
+    {
+      "name": "sensor-firmware",
+      "SPDXID": "SPDXRef-Package-sensor-firmware",
+      "versionInfo": "0.9.0",
+      "downloadLocation": "NOASSERTION"
+    }
+  ]
+}
