@@ -23,6 +23,28 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
     flags:
       - -trimpath
+    # Position-independent executables (ASLR) where that keeps the binary
+    # self-contained. darwin and windows are PIE by default already; the flag
+    # makes it explicit and records it in `go version -m`. linux stays a
+    # static non-PIE executable on purpose: with CGO_ENABLED=0 Go's internal
+    # linker can only emit a *dynamically linked* PIE that requires the glibc
+    # loader (/lib64/ld-linux-x86-64.so.2, /lib/ld-linux-aarch64.so.1), so it
+    # fails with "no such file or directory" on Alpine/musl, distroless/static,
+    # scratch and busybox-based firmware — exactly where kunnus scans. A
+    # static-pie would need CGO and external linking per target.
+    overrides:
+      - goos: darwin
+        goarch: amd64
+        flags: [-trimpath, -buildmode=pie]
+      - goos: darwin
+        goarch: arm64
+        flags: [-trimpath, -buildmode=pie]
+      - goos: windows
+        goarch: amd64
+        flags: [-trimpath, -buildmode=pie]
+      - goos: windows
+        goarch: arm64
+        flags: [-trimpath, -buildmode=pie]
     ldflags:
       - "-s -w"
       - "-X github.com/think-ahead/kunnus-scanner/internal/version.Version={{.Version}}"
