@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       failed: ${{ steps.sweep.outputs.failed }}
-    # 41 targets at the scheduled budget, plus per-target compile overhead.
+    # 42 targets at the scheduled budget, plus per-target compile overhead.
     timeout-minutes: 180
     steps:
       - name: Check out code

@@ -7,9 +7,8 @@ import (
 	"fmt"
 	"io"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
+	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
 // espidf detects ESP-IDF (Espressif IoT Development Framework) projects by
@@ -54,7 +53,7 @@ func parseESPIDFLock(r io.Reader) (hashes.Map, error) {
 		return nil, fmt.Errorf("read lockfile: %w", err)
 	}
 	var lock espidfLockfile
-	if err := yaml.Unmarshal(data, &lock); err != nil {
+	if err := yamlx.Unmarshal(data, &lock); err != nil {
 		return nil, fmt.Errorf("parse lockfile: %w", err)
 	}
 

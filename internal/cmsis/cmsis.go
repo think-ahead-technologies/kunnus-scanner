@@ -8,12 +8,12 @@ import (
 	"path"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
 // Name is the scalibr plugin name for the CMSIS extractor. It is a
@@ -106,7 +106,7 @@ func parseSolution(r io.Reader) []pkgSpec {
 		return nil
 	}
 	var sol csolutionFile
-	if err := yaml.Unmarshal(data, &sol); err != nil {
+	if err := yamlx.Unmarshal(data, &sol); err != nil {
 		return nil
 	}
 	var specs []pkgSpec

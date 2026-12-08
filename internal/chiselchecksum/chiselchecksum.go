@@ -6,16 +6,15 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
 	"io/fs"
 	"log/slog"
 	"strings"
 
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/purl"
-	"github.com/klauspost/compress/zstd"
 
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Mine recovers the per-package sha256 digest chisel records in its manifest
@@ -68,19 +67,17 @@ func Mine(inv inventory.Inventory, fsys fs.FS) hashes.Map {
 // object per line — and returns package name → sha256 from its kind=package
 // records. Returns nil (a usable empty map) when the manifest cannot be opened
 // or is not zstd.
+//
+// Both the compressed read and the decompressed size are bounded (safeio): a
+// few KiB of crafted zstd could otherwise expand to the decoder's 64 GiB
+// default. The open is confined to the scan root and to regular files.
 func parseDigests(fsys fs.FS, path string) map[string]string {
-	data, err := fs.ReadFile(fsys, path)
+	data, err := safeio.ReadFile(fsys, path, safeio.MaxManifestBytes)
 	if err != nil {
 		slog.Debug("chisel checksum: read manifest failed", "path", path, "err", err)
 		return nil
 	}
-	r, err := zstd.NewReader(bytes.NewReader(data))
-	if err != nil {
-		slog.Warn("chisel checksum: manifest is not zstd", "path", path, "err", err)
-		return nil
-	}
-	defer r.Close()
-	raw, err := io.ReadAll(r)
+	raw, err := safeio.DecodeZstd(data, safeio.MaxPackageDBBytes)
 	if err != nil {
 		slog.Warn("chisel checksum: manifest decompress error", "path", path, "err", err)
 		return nil

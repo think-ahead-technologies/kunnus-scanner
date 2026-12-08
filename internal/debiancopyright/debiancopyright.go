@@ -6,7 +6,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"io"
+	"errors"
+	"log/slog"
 	"regexp"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/google/osv-scalibr/plugin"
 
 	"github.com/think-ahead/kunnus-scanner/internal/license"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Name is the unique enricher name.
@@ -25,7 +27,8 @@ const debPURLType = "deb"
 
 // maxCopyrightBytes caps how much of a copyright file we read. Files that inline
 // full licence texts (GPL, …) run tens of KB; this bounds the classifier's work
-// without truncating realistic files.
+// without truncating realistic files. A larger file is skipped with a warning
+// rather than classified from a cut-off prefix.
 const maxCopyrightBytes = 1 << 20 // 1 MiB
 
 var _ enricher.Enricher = (*Enricher)(nil)
@@ -72,13 +75,16 @@ func (*Enricher) Enrich(_ context.Context, input *enricher.ScanInput, inv *inven
 		if p == nil || len(p.Licenses) > 0 || p.Name == "" || p.PURLType != debPURLType {
 			continue
 		}
-		f, err := fsys.Open("usr/share/doc/" + p.Name + "/copyright")
+		// safeio confines the read to the scan root and to regular files:
+		// usr/share/doc/<pkg> is commonly a symlink to a sibling package's
+		// directory, which still resolves, but a link to the host's /usr/share
+		// or to a device does not.
+		name := "usr/share/doc/" + p.Name + "/copyright"
+		data, err := safeio.ReadFile(fsys, name, maxCopyrightBytes)
 		if err != nil {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(f, maxCopyrightBytes))
-		_ = f.Close()
-		if err != nil {
+			if errors.Is(err, safeio.ErrTooLarge) {
+				slog.Warn("debian copyright file exceeds size limit; licence not read", "path", name, "limit", maxCopyrightBytes)
+			}
 			continue
 		}
 		if lics := licensesFromCopyright(data); len(lics) > 0 {

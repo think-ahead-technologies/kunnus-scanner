@@ -4,8 +4,10 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/urfave/cli/v3"
 
@@ -55,14 +57,31 @@ func runScan(ctx context.Context, cmd *cli.Command, m mode.Mode, target string, 
 		slog.Warn("no --author given; recording Kunnus as SBOM author — pass --author \"Name <email>\" to name your organization")
 	}
 
-	plan, err := m.Plan(ctx, target, ov)
+	maxFileSize, err := parseByteSize(cmd.String("max-file-size"))
 	if err != nil {
-		return fmt.Errorf("plan %s scan: %w", m.Name(), err)
+		return fmt.Errorf("--max-file-size: %w", err)
+	}
+	timeout := cmd.Duration("timeout")
+	if timeout < 0 {
+		return fmt.Errorf("--timeout: must not be negative, got %s", timeout)
 	}
 
-	result, err := runPlan(ctx, plan)
+	var plan *mode.Plan
+	var result *scan.Result
+	err = withTimeout(ctx, timeout, func(ctx context.Context) error {
+		var err error
+		plan, err = m.Plan(ctx, target, ov)
+		if err != nil {
+			return fmt.Errorf("plan %s scan: %w", m.Name(), err)
+		}
+		result, err = runPlan(ctx, plan, scan.WithMaxFileSize(maxFileSize))
+		if err != nil {
+			return fmt.Errorf("run %s scan: %w", m.Name(), err)
+		}
+		return nil
+	})
 	if err != nil {
-		return fmt.Errorf("run %s scan: %w", m.Name(), err)
+		return err
 	}
 
 	// Most digests are harvested during planning (plan.Hashes); a mode whose
@@ -97,11 +116,50 @@ func runScan(ctx context.Context, cmd *cli.Command, m mode.Mode, target string, 
 // runPlan dispatches to the matching scalibr scan: a container scan when the
 // mode opened an image, otherwise a filesystem scan over the configured scan
 // roots. Keeping the branch here lets internal/scan stay free of mode types.
-func runPlan(ctx context.Context, plan *mode.Plan) (*scan.Result, error) {
+func runPlan(ctx context.Context, plan *mode.Plan, opts ...scan.Option) (*scan.Result, error) {
 	if plan.Image != nil {
-		return scan.RunContainer(ctx, plan.Image, plan.Config)
+		return scan.RunContainer(ctx, plan.Image, plan.Config, opts...)
 	}
-	return scan.Run(ctx, plan.Config)
+	return scan.Run(ctx, plan.Config, opts...)
+}
+
+// errScanTimeout marks a scan abandoned by --timeout.
+var errScanTimeout = errors.New("scan timed out")
+
+// withTimeout runs fn under a deadline of d (none when d is 0) and returns
+// when fn does or when the deadline passes, whichever is first.
+//
+// The deadline is passed down as a context, which bounds everything that
+// honours one: scalibr's walk and enrichers (the deps.dev licence lookups),
+// and registry pulls. Not every step does — a planning-time walk or a read
+// blocked in the kernel never looks at a context — so fn runs on its own
+// goroutine and is abandoned at the deadline rather than awaited. That is
+// safe in a one-shot CLI: nothing has been written yet (encoding happens only
+// after fn returns), and the process exits right after this error.
+func withTimeout(ctx context.Context, d time.Duration, fn func(context.Context) error) error {
+	if d <= 0 {
+		return fn(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- fn(ctx) }()
+	select {
+	case err := <-done:
+		// A scan that returned after its deadline may have been cut short
+		// without saying so (a step that treats cancellation as "no more
+		// results"); never encode it as if it were complete.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%w after %s (--timeout); no SBOM written", errScanTimeout, d)
+		}
+		return err
+	case <-ctx.Done():
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return fmt.Errorf("%w after %s (--timeout); no SBOM written", errScanTimeout, d)
+		}
+		return ctx.Err()
+	}
 }
 
 // mergeHashMaps folds extra into base, tolerating nil on either side, and

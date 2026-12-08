@@ -6,16 +6,25 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
-	"io"
+	"errors"
 	"io/fs"
+	"log/slog"
+	"maps"
 	"os"
 	"path"
 	"strings"
 
 	rpmdb "github.com/erikvarga/go-rpmdb/pkg"
-	"github.com/klauspost/compress/zstd"
 	_ "modernc.org/sqlite" // sqlite driver for reading rpmdb.sqlite databases
+
+	"github.com/think-ahead/kunnus-scanner/internal/guard"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
+
+// maxRPMDBBytes bounds the rpm database copied to a temp file for go-rpmdb.
+// It is streamed to disk, not held in memory, so the bound is about disk and
+// time; a full Fedora workstation's rpmdb.sqlite is well under 200 MiB.
+const maxRPMDBBytes = 1 << 30 // 1 GiB
 
 // Set is the set of root-relative file paths (no leading slash, matching
 // scalibr's location convention) owned by an OS package manager.
@@ -35,30 +44,67 @@ func (s Set) Owns(loc string) bool {
 // file path they record as owned. Absent databases are skipped, so a root with
 // none yields an empty Set rather than an error — ownership data refines SBOM
 // dedup and is never required for a scan to succeed.
+//
+// The databases are untrusted input: every read is confined to the scan root
+// and to regular files (safeio), size-bounded, and each database reader runs
+// under a panic guard and into its own Set, so a crafted database costs
+// exactly its own ownership data and leaves no partial entries behind.
 func Scan(fsys fs.FS) Set {
 	s := Set{}
-	scanDpkg(fsys, s)
-	scanApk(fsys, s)
-	scanRpm(fsys, s)
-	scanChisel(fsys, s)
+	for _, db := range []struct {
+		name string
+		scan func(fs.FS, Set)
+	}{
+		{"dpkg", scanDpkg},
+		{"apk", scanApk},
+		{"rpm", scanRpm},
+		{"chisel", scanChisel},
+	} {
+		// Each database fills its own Set, merged only when its reader
+		// finished: a reader that panics halfway contributes nothing.
+		part := Set{}
+		err := guard.Do("read "+db.name+" database", func() error {
+			db.scan(fsys, part)
+			return nil
+		})
+		if err != nil {
+			slog.Warn("package database reader failed; ownership data incomplete", "db", db.name, "err", err)
+			continue
+		}
+		maps.Copy(s, part)
+	}
 	return s
+}
+
+// warnRefused logs a database read that safeio refused (too large, not a
+// regular file, a symlink loop). Plain absence stays silent: most roots carry
+// only one package manager's database.
+func warnRefused(name string, err error) {
+	if errors.Is(err, safeio.ErrTooLarge) || errors.Is(err, safeio.ErrNotRegular) || errors.Is(err, safeio.ErrSymlinkLoop) {
+		slog.Warn("package database not read; ownership data incomplete", "path", name, "err", err)
+	}
 }
 
 // scanDpkg reads var/lib/dpkg/info/*.list, each line of which is an absolute
 // path the package owns. The package name (the file stem) is irrelevant here —
 // suppression only needs to know that *some* package owns the path.
 func scanDpkg(fsys fs.FS, s Set) {
-	const dir = "var/lib/dpkg/info"
+	dir, err := safeio.Resolve(fsys, "var/lib/dpkg/info")
+	if err != nil {
+		return
+	}
 	entries, err := fs.ReadDir(fsys, dir)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".list") {
+		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".list") {
 			continue
 		}
-		data, err := fs.ReadFile(fsys, path.Join(dir, e.Name()))
+		name := path.Join(dir, e.Name())
+		data, err := safeio.ReadFile(fsys, name, safeio.MaxManifestBytes)
 		if err != nil {
+			warnRefused(name, err)
 			continue
 		}
 		for _, p := range parseDpkgList(data) {
@@ -99,7 +145,7 @@ var rpmDBPaths = []string{
 // first. Any failure — no database, an unreadable or corrupt one — yields no
 // entries rather than an error: ownership is advisory.
 func scanRpm(fsys fs.FS, s Set) {
-	data, ok := readFirst(fsys, rpmDBPaths)
+	src, ok := firstExisting(fsys, rpmDBPaths)
 	if !ok {
 		return
 	}
@@ -108,8 +154,9 @@ func scanRpm(fsys fs.FS, s Set) {
 		return
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
-	_, werr := tmp.Write(data)
+	werr := safeio.CopyFile(tmp, fsys, src, maxRPMDBBytes)
 	if cerr := tmp.Close(); werr != nil || cerr != nil {
+		warnRefused(src, werr)
 		return
 	}
 
@@ -141,17 +188,15 @@ func scanRpm(fsys fs.FS, s Set) {
 // package slice installed. Any failure — no manifest, not zstd, malformed —
 // yields no entries rather than an error: ownership is advisory.
 func scanChisel(fsys fs.FS, s Set) {
-	data, err := fs.ReadFile(fsys, "var/lib/chisel/manifest.wall")
+	const name = "var/lib/chisel/manifest.wall"
+	data, err := safeio.ReadFile(fsys, name, safeio.MaxManifestBytes)
 	if err != nil {
+		warnRefused(name, err)
 		return
 	}
-	r, err := zstd.NewReader(bytes.NewReader(data))
+	raw, err := safeio.DecodeZstd(data, safeio.MaxPackageDBBytes)
 	if err != nil {
-		return
-	}
-	defer r.Close()
-	raw, err := io.ReadAll(r)
-	if err != nil {
+		warnRefused(name, err)
 		return
 	}
 	for _, p := range parseChiselManifest(raw) {
@@ -191,21 +236,23 @@ func parseChiselManifest(data []byte) []string {
 	return out
 }
 
-// readFirst returns the contents of the first of paths that exists on fsys.
-func readFirst(fsys fs.FS, paths []string) ([]byte, bool) {
+// firstExisting returns the first of paths that exists inside the scan root.
+func firstExisting(fsys fs.FS, paths []string) (string, bool) {
 	for _, p := range paths {
-		if data, err := fs.ReadFile(fsys, p); err == nil {
-			return data, true
+		if safeio.Exists(fsys, p) {
+			return p, true
 		}
 	}
-	return nil, false
+	return "", false
 }
 
 // scanApk reads lib/apk/db/installed, whose records list owned files as an "F:"
 // directory line followed by "R:" file lines relative to it.
 func scanApk(fsys fs.FS, s Set) {
-	data, err := fs.ReadFile(fsys, "lib/apk/db/installed")
+	const name = "lib/apk/db/installed"
+	data, err := safeio.ReadFile(fsys, name, safeio.MaxPackageDBBytes)
 	if err != nil {
+		warnRefused(name, err)
 		return
 	}
 	for _, p := range parseApkInstalled(data) {

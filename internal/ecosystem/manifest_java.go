@@ -10,12 +10,21 @@ import (
 	"io"
 	"net/textproto"
 	"strings"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // maxJarBytes caps how much of a JAR we read into memory to inspect its zip
 // directory. Licence metadata lives in tiny files near the archive; this guards
 // against pulling a pathologically large (e.g. shaded) JAR fully into memory.
+// A larger JAR is reported as an error rather than parsed from a cut-off copy
+// (whose zip directory, at the end of the file, would be missing).
 const maxJarBytes = 64 << 20 // 64 MiB
+
+// maxJarEntryBytes caps the decompressed size of the one embedded file we read
+// (pom.xml or MANIFEST.MF). The JAR cap above bounds compressed bytes only; a
+// deflated entry can expand by three orders of magnitude.
+const maxJarEntryBytes = 1 << 20 // 1 MiB
 
 // parseJavaArchiveLicense extracts a licence from a .jar by reading its embedded
 // metadata: a Maven pom.xml's <licenses> (the reliable, structured source),
@@ -24,7 +33,7 @@ const maxJarBytes = 64 << 20 // 64 MiB
 // through for downstream normalization. A non-zip or licence-less JAR yields nil
 // without error — a JAR we cannot read must not fail the scan.
 func parseJavaArchiveLicense(r io.Reader) ([]string, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxJarBytes))
+	data, err := safeio.ReadAll(r, maxJarBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +73,7 @@ func licensesFromPom(f *zip.File) []string {
 		return nil
 	}
 	defer func() { _ = rc.Close() }()
-	data, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+	data, err := safeio.ReadAll(rc, maxJarEntryBytes)
 	if err != nil {
 		return nil
 	}
@@ -95,8 +104,9 @@ func bundleLicense(f *zip.File) string {
 		return ""
 	}
 	defer func() { _ = rc.Close() }()
-	hdr, err := textproto.NewReader(bufio.NewReader(rc)).ReadMIMEHeader()
-	if err != nil && len(hdr) == 0 {
+	lr := safeio.LimitReader(rc, maxJarEntryBytes)
+	hdr, err := textproto.NewReader(bufio.NewReader(lr)).ReadMIMEHeader()
+	if lr.Exceeded() || (err != nil && len(hdr) == 0) {
 		return ""
 	}
 	v := strings.TrimSpace(hdr.Get("Bundle-License"))
