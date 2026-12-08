@@ -164,16 +164,10 @@ make fmt           # gofmt -s -w .
 
 ## Security & compliance
 
-- [EU CRA user information](https://kunnus.tech/en/docs/scanner/user-information)
-  ([German](https://kunnus.tech/docs/scanner/user-information)) — manufacturer,
-  product, security properties, conditions of use, support period, EU
-  Declaration of Conformity and SBOM (CRA Annex II).
-- [Security guide](https://kunnus.tech/en/docs/scanner/security-guide)
-  ([German](https://kunnus.tech/docs/scanner/security-guide)) — verifying
-  downloads, secure configuration and operation, data flows, updates and
-  decommissioning.
-- [SECURITY.md](SECURITY.md) — how to report a vulnerability.
-- [NOTICE](NOTICE) — third-party attributions.
+User information under the EU Cyber Resilience Act, the security guide and all
+other security and compliance documents are linked in
+[COMPLIANCE.md](COMPLIANCE.md). To report a vulnerability, see
+[SECURITY.md](SECURITY.md).
 
 ## Contributing & security
 

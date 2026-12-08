@@ -2,14 +2,9 @@
 
 ## Security documentation
 
-- [Security guide](https://kunnus.tech/en/docs/scanner/security-guide)
-  ([German](https://kunnus.tech/docs/scanner/security-guide)): secure
-  installation and verification, configuration and hardening, operation,
-  updates, decommissioning and data flows.
-- [EU CRA user information](https://kunnus.tech/en/docs/scanner/user-information)
-  ([German](https://kunnus.tech/docs/scanner/user-information)): manufacturer,
-  intended purpose, security properties, support period, declaration of
-  conformity and SBOM.
+All security and compliance documents (user information, security guide,
+support period, declaration of conformity, SBOM, advisories) are linked in
+[COMPLIANCE.md](COMPLIANCE.md).
 
 ## Reporting a vulnerability
 
