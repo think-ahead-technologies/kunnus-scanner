@@ -20,7 +20,7 @@ pipe-safe. Shell completion is built in — see [Shell completion](#shell-comple
 | Code | Meaning |
 |---|---|
 | 0 | Clean scan — every plugin ran without failure |
-| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail) |
+| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail). A plugin that crashed on a crafted file, or a file over `--max-file-size`, is such a failure. A scan stopped by `--timeout` writes no SBOM |
 
 ## Shared `sbom` flags
 
@@ -36,6 +36,8 @@ Accepted by all three `sbom` subcommands:
 | `--component-version` | `KUNNUS_COMPONENT_VERSION` | | Component version, for the SBOM root component and the serial-number series |
 | `--author` | `KUNNUS_AUTHOR` | Kunnus, with a warning | SBOM author — the entity running the scan, as `"Name"` or `"Name <email>"`; lands in `metadata.authors` and `metadata.manufacturer` |
 | `--serial-number` | `KUNNUS_SERIAL_NUMBER` | derived | Explicit `serialNumber` (UUID, bare or `urn:uuid:` form); overrides derivation from `--component-id` |
+| `--timeout` | `KUNNUS_TIMEOUT` | `30m` | Abort planning and scanning after this long (Go duration: `90s`, `45m`, `2h`), including a registry pull and `--online-licenses` lookups; exits 1 without writing an SBOM. `0` disables |
+| `--max-file-size` | `KUNNUS_MAX_FILE_SIZE` | `512MiB` | Largest file an extractor may read (bytes, or with a `KiB`/`MiB`/`GiB` suffix). A larger file is not read; it is logged and counted as that plugin's failure (exit 1, SBOM still written). `0` disables |
 
 Output format is always CycloneDX 1.6 (BSI TR-03183-2 conformant). Every SBOM
 records its generation context in `metadata.lifecycles`: `pre-build` for
@@ -48,6 +50,40 @@ identity flags each run gets a fresh random `serialNumber`; supply
 `--component-id` (or scan a container registry reference, which carries its
 own identity) to make rescans form a stable document series —
 [serial-numbers.md](serial-numbers.md) has the full story.
+
+## Robustness against untrusted input
+
+Everything kunnus scans — lockfiles, manifests, package databases, binaries,
+container layers — is treated as attacker-controllable. The scanner is built so
+that a crafted input costs at most the data in that input, never the scan:
+
+- **Crashes are contained.** Every extractor and enricher (kunnus's own and
+  scalibr's) runs behind a panic guard: a parser that crashes on one file is
+  reported as a failed plugin — exit code 1, warning naming the plugin and the
+  file path, SBOM still written with everything else. The planning-time
+  lockfile, licence and package-database parsers are guarded the same way.
+  Log lines and errors name the plugin and path, never the file's contents.
+- **Only regular files inside the scan root are read.** Symlinks, FIFOs,
+  sockets and devices found while walking a source tree are skipped (as
+  scalibr's own walk does), so a committed `package-lock.json -> /dev/zero`
+  or a FIFO in an unpacked firmware tree cannot exhaust memory or hang the
+  scan. When `sbom os` reads a mounted root's own metadata (`etc/os-release`,
+  package databases, copyright files), symlinks are resolved *inside* that
+  root: an absolute link such as `etc/os-release -> /usr/lib/os-release`
+  means the image's file, never the scanning host's.
+- **Reads and decompression are bounded.** Lockfiles and manifests parsed by
+  kunnus are capped at 64 MiB, package databases at 256 MiB, and compressed
+  package metadata is decompressed under the same bound; going over is an
+  explicit, logged error, not a silently truncated parse. Files that
+  extractors read are capped by `--max-file-size`.
+- **Scans end.** `--timeout` (default 30 minutes) bounds the whole scan,
+  including network steps. Raise it for very large images; `0` turns it off.
+
+Known limits: a Go stack overflow (deeply nested input to a recursive decoder)
+cannot be recovered in-process and is addressed by keeping the Go toolchain
+current; a panic on a decompression library's internal goroutine is likewise
+outside the guard. Crashes, hangs and memory exhaustion from crafted inputs
+remain in scope for [security reports](../SECURITY.md).
 
 ## `kunnus sbom repo [path]`
 

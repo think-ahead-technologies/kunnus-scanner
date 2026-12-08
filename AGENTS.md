@@ -65,12 +65,15 @@ encoder; the scanner library does the extraction work.
 | `cmsis` | `*.csolution.yml` `solution.packs` specs → vendor-namespaced `pkg:generic` components | modes, CLI, encoding, ecosystem registry |
 | `cmake` | thin `filesystem.Extractor` shell over `cmakedecl` | grammar details (owned by cmakedecl), modes, CLI, encoding |
 | `ownership` | dpkg/apk/rpm/chisel database file-list parsing → set of OS-owned paths | scalibr, modes, CLI, binclass |
-| `scan` | scalibr (`Scan` + `ScanContainer`, with per-package layer tracing) | modes, CLI, encoding |
+| `scan` | scalibr (`Scan` + `ScanContainer`, with per-package layer tracing), per-plugin panic isolation + the per-file size limit | modes, CLI, encoding |
 | `sbom` | scalibr inventory + converter, container layer attribution, binary/OS overlap suppression (by ownership + name), declared-range suppression (by manifest path + pinned name), binclass CPE templates | modes, CLI, scanning |
 | `license` | license identification → SPDX: normalize a declared string, or classify licence text (BSI §6.1) | CycloneDX, scalibr, modes, CLI |
 | `manifestlicense` | offline licence enricher over installed packages' own manifests; parsing delegated to `ecosystem` (keyed by scalibr extractor name) | CycloneDX, modes, CLI |
 | `debiancopyright` | offline licence enricher: DEP-5 / common-licenses / classifier over `usr/share/doc/<pkg>/copyright` | CycloneDX, modes, CLI, ecosystem registry |
 | `hashes` | shared `hashes.Map`/`Hash` types every hash-evidence source produces | scalibr, modes, CLI, encoding |
+| `guard` | turning a recovered panic into an error that never echoes input bytes | everything else |
+| `yamlx` | the panic-safe `Unmarshal` every kunnus YAML read goes through (yaml.v3) | everything else |
+| `safeio` | size-bounded reads, bounded zstd decoding, root-confined regular-file opens over `fs.FS` | scalibr, modes, CLI, encoding |
 | `apkchecksum` | recovers apk pull-checksums scalibr's apk extractor drops → `hashes.Map` | modes, CLI, encoding |
 | `vendored` | vendored C/C++ library-directory detection + per-file digests → `pkg:generic` components | scalibr, modes, CLI, encoding |
 | `fswalk` | the one list of directory names every walk skips, and the per-name exceptions a caller may carve out of it | everything else |
@@ -541,6 +544,36 @@ statement, not an accident. Last is load-bearing ([enforced]): every stage
 that can still fill one of those fields must have run. The root component is
 exempt — its identity is the operator's own statement via flags. kunnus never
 withholds data, so a marker always means unknown, never redacted.
+
+## Untrusted input (CRA Annex I robustness)
+
+Every scanned byte is attacker-controllable (SECURITY.md "Scope notes"). Rules
+for new code, all enforced in review:
+
+- **YAML** goes through `yamlx.Unmarshal`, never `yaml.Unmarshal` directly:
+  gopkg.in/yaml.v3 v3.0.1 panics on crafted merge keys and is archived.
+- **Reads** of files kunnus opens itself use `safeio`: `safeio.Open`/`ReadFile`
+  (regular files only; symlinks resolved inside the scan root, so an absolute
+  link in a mounted rootfs means the rootfs's file, not the host's) and an
+  explicit bound (`safeio.MaxManifestBytes`, `MaxPackageDBBytes`) whose excess
+  is a `*safeio.TooLargeError`, never a silent `io.LimitReader` truncation.
+  Directory walks check `d.Type().IsRegular()` before opening; path-based
+  walks (vendored) read through an `os.Root`. zstd goes through
+  `safeio.DecodeZstd`.
+- **Panics** are isolated at three seams: `scan` wraps every extractor and
+  enricher (kunnus and scalibr alike) so a panic is a recorded plugin failure
+  (exit 1, SBOM written); `ecosystem.Survey`'s parser runner and
+  `ManifestLicenseParser` recover per file; `ownership.Scan` recovers per
+  database. New planning-time parsers must run under `guard` the same way.
+- **Logs and errors** name the plugin and path, never file content
+  (`guard` reduces non-runtime panic values to their type).
+- **Budgets:** `--timeout` bounds planning + scanning in `command`;
+  `--max-file-size` reaches scalibr through `scan.WithMaxFileSize` (enforced in
+  the extractor decorator, so an oversized file is an explicit failure rather
+  than scalibr's silent `MaxFileSize` skip).
+
+Known limits: stack overflows and panics on third-party goroutines (layer
+decompression) cannot be recovered in-process.
 
 ## Things we deliberately did NOT build
 
