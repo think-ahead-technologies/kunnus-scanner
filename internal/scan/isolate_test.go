@@ -132,8 +132,8 @@ func (panickingEnricher) Version() int                       { return 0 }
 func (panickingEnricher) Requirements() *plugin.Capabilities { return &plugin.Capabilities{} }
 func (panickingEnricher) RequiredPlugins() []string          { return nil }
 func (panickingEnricher) Enrich(context.Context, *enricher.ScanInput, *inventory.Inventory) error {
-	var m map[string]bool
-	m["boom"] = true
+	m := map[any]bool{}
+	m[map[string]any{}] = true // runtime panic: unhashable map key
 	return nil
 }
 

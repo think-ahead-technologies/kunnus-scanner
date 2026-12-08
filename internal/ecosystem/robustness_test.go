@@ -40,8 +40,8 @@ func TestRunParser_PanicBecomesError(t *testing.T) {
 	root := t.TempDir()
 	writeAt(t, root, "pnpm-lock.yaml", "x")
 	_, err := runParser(os.DirFS(root), "pnpm-lock.yaml", func(io.Reader) (int, error) {
-		var m map[string]int
-		m["boom"] = 1 // nil map write: a runtime panic
+		m := map[any]bool{}
+		m[map[string]any{}] = true // the yaml.v3 failure mode: an unhashable map key
 		return 0, nil
 	})
 	if !errors.Is(err, guard.ErrPanic) {
