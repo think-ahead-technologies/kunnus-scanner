@@ -10,6 +10,11 @@ before:
     - sh -c 'go run ./cmd/kunnus completion bash > completions/kunnus.bash'
     - sh -c 'go run ./cmd/kunnus completion zsh > completions/_kunnus'
     - sh -c 'go run ./cmd/kunnus completion fish > completions/kunnus.fish'
+    # The licence and notice files of every linked Go module, shipped in every
+    # archive, package and image (scripts/third-party-licenses.sh). Generated
+    # under _build/, which the go tool ignores: its <module>@<version>
+    # directory names are not valid import paths.
+    - ./scripts/third-party-licenses.sh _build/THIRD_PARTY_LICENSES
 builds:
   - main: ./cmd/kunnus/
     id: kunnus
@@ -69,6 +74,9 @@ dockers_v2:
       - "{{ .Tag }}"
       - "latest"
       - '{{ if eq .Env.STABLE "true" }}stable{{ end }}'
+    extra_files:
+      - LICENSE
+      - _build/THIRD_PARTY_LICENSES
     labels:
       "org.opencontainers.image.title": "kunnus"
       "org.opencontainers.image.description": "SBOM-generation CLI for the kunnus platform, built on osv-scalibr"
@@ -125,6 +133,13 @@ nfpms:
         dst: /usr/share/zsh/site-functions/_kunnus
       - src: completions/kunnus.fish
         dst: /usr/share/fish/vendor_completions.d/kunnus.fish
+      - src: LICENSE
+        dst: /usr/share/doc/kunnus/LICENSE
+        file_info:
+          mode: 0644
+      - src: _build/THIRD_PARTY_LICENSES
+        dst: /usr/share/doc/kunnus/THIRD_PARTY_LICENSES
+        type: tree
 
 scoops:
   - name: kunnus
@@ -164,6 +179,9 @@ archives:
           - zip
     files:
       - completions/*
+      - LICENSE
+      - src: _build/THIRD_PARTY_LICENSES
+        dst: THIRD_PARTY_LICENSES
 checksum:
   name_template: "{{ .ProjectName }}_SHA256SUMS"
   algorithm: sha256

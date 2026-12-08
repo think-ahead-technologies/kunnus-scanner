@@ -125,6 +125,12 @@ Resolve a tag to its digest with
 `docker buildx imagetools inspect ghcr.io/think-ahead-technologies/kunnus-scanner:<tag>`
 or `crane digest`.
 
+### Third-party licences
+
+Every archive, package (`/usr/share/doc/kunnus/`) and image ships `LICENSE`
+and `THIRD_PARTY_LICENSES/`: the licence and notice files of every Go module
+linked into kunnus, copied verbatim from the module sources.
+
 ## Scope notes
 
 Context that helps judge impact:
