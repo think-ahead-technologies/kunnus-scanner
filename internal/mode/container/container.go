@@ -5,6 +5,7 @@ package container
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -85,6 +86,11 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 
 	cfg, err := buildConfig(ov)
 	if err != nil {
+		// The image is already unpacked into $TMPDIR; no Plan reaches the
+		// runner to release it, so release it here.
+		if cerr := img.CleanUp(); cerr != nil {
+			slog.Warn("could not release scan resources; temporary files may remain in the temp directory", "error", cerr)
+		}
 		return nil, err
 	}
 
@@ -95,6 +101,10 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 		// A container scan analyses a built image, so its generation context
 		// is post-build.
 		Lifecycle: bom.LifecyclePostBuild,
+		// The unpacked image's content blob ($TMPDIR/image-blob-*) is released
+		// by the runner once scan and encode are done, not left to scalibr's GC
+		// fallback.
+		Close: img.CleanUp,
 		Component: bom.ComponentInfo{
 			Name:    target,
 			Version: imgVersion,

@@ -128,6 +128,20 @@ kunnus sbom container ./image.tar -o image.cdx.json
 kunnus sbom container myapp:dev --source docker
 ```
 
+**Temporary files.** Scanning an image unpacks its file contents into a single
+temporary file in the system temp directory (`$TMPDIR`, `%TEMP%` on Windows),
+named `image-blob-*`. kunnus removes it when the scan ends — on success, on
+error, and on Ctrl-C / SIGTERM. Only a hard kill (`SIGKILL`, out-of-memory
+kill, power loss) or a second Ctrl-C can leave it behind; it is private to
+the user who ran the scan (mode 0600) and safe to delete.
+
+With `--source docker`, the image is first exported from the daemon as a
+full `docker save` tarball in the same temp directory, named after the
+image (e.g. `myapp_dev.tar…`), and deleted once it is unpacked. Pulling and
+unpacking the image is not interruptible: Ctrl-C during that step takes
+effect once it finishes. A hard kill during it leaves that tarball, which is
+as large as the whole image, behind as well.
+
 ## `kunnus upload <sbom-file>`
 
 Upload an SBOM file to the kunnus platform. Prints the server response to
