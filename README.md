@@ -162,6 +162,13 @@ make lint          # golangci-lint run ./...
 make fmt           # gofmt -s -w .
 ```
 
+## Security & compliance
+
+User information under the EU Cyber Resilience Act, the security guide and all
+other security and compliance documents are linked in
+[COMPLIANCE.md](COMPLIANCE.md). To report a vulnerability, see
+[SECURITY.md](SECURITY.md).
+
 ## Contributing & security
 
 Contributions are welcome — [CONTRIBUTING.md](CONTRIBUTING.md) covers the dev
@@ -169,5 +176,6 @@ setup and conventions, and [docs/adding-an-ecosystem.md](docs/adding-an-ecosyste
 walks through adding support for a new ecosystem. Vulnerabilities go through
 the private channel described in [SECURITY.md](SECURITY.md), not the issue
 tracker. Release artifacts ship with SLSA Build L2 provenance, an SBOM and signed
-container images, all as GitHub artifact attestations —
-[SECURITY.md](SECURITY.md#verifying-release-artifacts) shows how to verify them.
+container images, all as GitHub artifact attestations — the
+[security guide](https://kunnus.tech/en/docs/scanner/security-guide#2-secure-installation-and-verification)
+shows how to verify them.
