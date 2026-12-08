@@ -10,6 +10,11 @@ before:
     - sh -c 'go run ./cmd/kunnus completion bash > completions/kunnus.bash'
     - sh -c 'go run ./cmd/kunnus completion zsh > completions/_kunnus'
     - sh -c 'go run ./cmd/kunnus completion fish > completions/kunnus.fish'
+    # The licence and notice files of every linked Go module, shipped in every
+    # archive, package and image (scripts/third-party-licenses.sh). Generated
+    # under _build/, which the go tool ignores: its <module>@<version>
+    # directory names are not valid import paths.
+    - ./scripts/third-party-licenses.sh _build/THIRD_PARTY_LICENSES
 builds:
   - main: ./cmd/kunnus/
     id: kunnus
@@ -23,6 +28,28 @@ builds:
     mod_timestamp: "{{ .CommitTimestamp }}"
     flags:
       - -trimpath
+    # Position-independent executables (ASLR) where that keeps the binary
+    # self-contained. darwin and windows are PIE by default already; the flag
+    # makes it explicit and records it in `go version -m`. linux stays a
+    # static non-PIE executable on purpose: with CGO_ENABLED=0 Go's internal
+    # linker can only emit a *dynamically linked* PIE that requires the glibc
+    # loader (/lib64/ld-linux-x86-64.so.2, /lib/ld-linux-aarch64.so.1), so it
+    # fails with "no such file or directory" on Alpine/musl, distroless/static,
+    # scratch and busybox-based firmware — exactly where kunnus scans. A
+    # static-pie would need CGO and external linking per target.
+    overrides:
+      - goos: darwin
+        goarch: amd64
+        flags: [-trimpath, -buildmode=pie]
+      - goos: darwin
+        goarch: arm64
+        flags: [-trimpath, -buildmode=pie]
+      - goos: windows
+        goarch: amd64
+        flags: [-trimpath, -buildmode=pie]
+      - goos: windows
+        goarch: arm64
+        flags: [-trimpath, -buildmode=pie]
     ldflags:
       - "-s -w"
       - "-X github.com/think-ahead/kunnus-scanner/internal/version.Version={{.Version}}"
@@ -43,10 +70,16 @@ dockers_v2:
       - kunnus
     images:
       - "ghcr.io/think-ahead-technologies/kunnus-scanner"
+    # `latest` and `stable` move only for a stable vMAJOR.MINOR.PATCH tag
+    # (STABLE is set by the release workflow); a release candidate gets its
+    # own tag and nothing else. Empty tags are skipped.
     tags:
       - "{{ .Tag }}"
-      - "latest"
+      - '{{ if eq .Env.STABLE "true" }}latest{{ end }}'
       - '{{ if eq .Env.STABLE "true" }}stable{{ end }}'
+    extra_files:
+      - LICENSE
+      - _build/THIRD_PARTY_LICENSES
     labels:
       "org.opencontainers.image.title": "kunnus"
       "org.opencontainers.image.description": "SBOM-generation CLI for the kunnus platform, built on osv-scalibr"
@@ -57,6 +90,8 @@ dockers_v2:
       "org.opencontainers.image.version": "{{.Version}}"
       "org.opencontainers.image.source": "{{.GitURL}}"
       "org.opencontainers.image.url": "{{.GitURL}}"
+      "org.opencontainers.image.vendor": "Think Ahead Technologies"
+      "org.opencontainers.image.base.name": "gcr.io/distroless/static-debian13:nonroot"
     platforms:
       - linux/amd64
       - linux/arm64
@@ -71,6 +106,8 @@ homebrew_casks:
       owner: think-ahead-technologies
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    # A release candidate must not become what `brew upgrade` installs.
+    skip_upload: auto
     homepage: "https://github.com/think-ahead-technologies/kunnus-scanner"
     description: "SBOM-generation CLI for the kunnus platform"
     completions:
@@ -101,6 +138,24 @@ nfpms:
         dst: /usr/share/zsh/site-functions/_kunnus
       - src: completions/kunnus.fish
         dst: /usr/share/fish/vendor_completions.d/kunnus.fish
+      - src: LICENSE
+        dst: /usr/share/doc/kunnus/LICENSE
+        file_info:
+          mode: 0644
+      - src: _build/THIRD_PARTY_LICENSES
+        dst: /usr/share/doc/kunnus/THIRD_PARTY_LICENSES
+        type: tree
+    # Package signatures, only when the release workflow provides a key
+    # (NFPM_GPG_KEY secret → NFPM_KEY_FILE; passphrase in NFPM_PASSPHRASE).
+    # Without it the packages stay unsigned and are verified through the
+    # checksums file, its attestation and the per-package provenance.
+    rpm:
+      signature:
+        key_file: '{{ envOrDefault "NFPM_KEY_FILE" "" }}'
+    deb:
+      signature:
+        key_file: '{{ envOrDefault "NFPM_KEY_FILE" "" }}'
+        type: origin
 
 scoops:
   - name: kunnus
@@ -110,6 +165,7 @@ scoops:
       owner: think-ahead-technologies
       name: scoop-bucket
       token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
+    skip_upload: auto
     homepage: "https://github.com/think-ahead-technologies/kunnus-scanner"
     description: "SBOM-generation CLI for the kunnus platform"
     license: "Apache-2.0"
@@ -140,10 +196,15 @@ archives:
           - zip
     files:
       - completions/*
+      - LICENSE
+      - src: _build/THIRD_PARTY_LICENSES
+        dst: THIRD_PARTY_LICENSES
 checksum:
   name_template: "{{ .ProjectName }}_SHA256SUMS"
   algorithm: sha256
 release:
   draft: true
+  # vX.Y.Z-rc.N and similar are marked as pre-releases on GitHub.
+  prerelease: auto
 changelog:
   disable: false
