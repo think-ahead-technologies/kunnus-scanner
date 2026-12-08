@@ -686,9 +686,21 @@ for new code, all enforced in review:
   chroot would, and file content is opened through an `os.Root`, so scalibr's
   extractors (which open neighbouring files such as `etc/os-release` directly)
   cannot reach the scanning host either. Drift-guarded by
-  `TestPlan_ScanRootIsConfined` in both modes. Extractors that require
-  `DirectFS` and open by `ScanRoot.Path` (rpm's database, dotnetpe, gitrepo)
-  bypass any `fs.FS` and are outside this guarantee.
+  `TestPlan_ScanRootIsConfined` in both modes. `OpenRoot` evaluates the root
+  path's own symlinks once; `RootFS.Dir()` is the canonical root and is what
+  modes pass as `ScanRoot.Path` and use for absolute skip paths, so the
+  handle, the metadata lookups and scalibr's walk all name one directory.
+  Windows link targets (backslashes, drive, UNC and `\\?\` volumes) are
+  parsed by `splitLinkTarget`; any volume re-anchors at the root like an
+  absolute unix target.
+- **Real-path readers.** A scalibr plugin that reads by `ScanInput.Root` or
+  `GetRealPath()` bypasses `RootFS`. Every such plugin a default os or repo
+  scan can select is audited in `realPathReaders`
+  (`internal/mode/realpath_test.go`), which greps the scalibr source of each
+  selectable plugin and fails on an unaudited hit or a stale entry, so a
+  scalibr upgrade cannot add one silently. Today: `os/rpm` and `os/winget`,
+  which only join `Root` with the path the walk reached without following
+  links. Plugins added with `--enable` are outside the guard.
 - **Reads** of files kunnus opens itself use `safeio`: `safeio.Open`/`ReadFile`
   (regular files only; symlinks resolved inside the scan root, so an absolute
   link in a mounted rootfs means the rootfs's file, not the host's) and an
