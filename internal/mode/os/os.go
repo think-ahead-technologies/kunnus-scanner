@@ -23,6 +23,7 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/osfamily"
 	"github.com/think-ahead/kunnus-scanner/internal/ownership"
 	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Mode implements mode.Mode for OS-package scans.
@@ -47,12 +48,21 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		targetOS = detect.Host()
 	}
 
+	// One confined view of the scan root serves detection, ownership and
+	// scalibr's extractors alike: links resolve inside the root, as a chroot at
+	// the root would, so an absolute etc/os-release link in a mounted firmware
+	// image names the image's file, never the scanning host's.
+	rootFS, err := safeio.OpenRoot(abs)
+	if err != nil {
+		return nil, fmt.Errorf("open scan root: %w", err)
+	}
+
 	var pluginNames []string
 	var component bom.ComponentInfo
 
 	switch targetOS {
 	case "linux":
-		families := osfamily.LinuxDistroFamilies(scalibrfs.DirFS(abs))
+		families := osfamily.LinuxDistroFamilies(rootFS)
 		if len(families) == 0 {
 			// No distro fingerprint at the scan root: enable every Linux
 			// extractor so an unrecognised root is still scanned.
@@ -146,7 +156,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 
 	cfg := &scalibr.ScanConfig{
 		ScanRoots: []*scalibrfs.ScanRoot{{
-			FS:   scalibrfs.DirFS(abs),
+			FS:   rootFS,
 			Path: abs,
 		}},
 		Plugins:      plugins,
@@ -162,7 +172,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		Component: component,
 		// dpkg/apk file ownership at the scan root, so the encoder can suppress
 		// binary-classifier pkg:generic twins of packaged binaries by path.
-		OwnedFiles: ownership.Scan(scalibrfs.DirFS(abs)),
+		OwnedFiles: ownership.Scan(rootFS),
 	}, nil
 }
 

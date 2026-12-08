@@ -5,7 +5,6 @@ package repo
 import (
 	"context"
 	"fmt"
-	"io"
 	"path/filepath"
 	"slices"
 
@@ -26,6 +25,7 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/modustoolbox"
 	"github.com/think-ahead/kunnus-scanner/internal/platformio"
 	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 	"github.com/think-ahead/kunnus-scanner/internal/vcpkg"
 	"github.com/think-ahead/kunnus-scanner/internal/zephyr"
 )
@@ -48,8 +48,13 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (plan *mode
 		return nil, fmt.Errorf("resolve path: %w", err)
 	}
 
-	rootFS := scalibrfs.ConfinedDirFS(abs)
-	closeRoot := rootFS.(io.Closer).Close // ConfinedDirFS documents io.Closer support.
+	// One confined view of the scan root serves the survey and scalibr's
+	// extractors alike: links resolve inside the root, never onto the host.
+	rootFS, err := safeio.OpenRoot(abs)
+	if err != nil {
+		return nil, fmt.Errorf("open scan root: %w", err)
+	}
+	closeRoot := rootFS.Close
 	defer func() {
 		if plan == nil {
 			_ = closeRoot()
