@@ -20,7 +20,7 @@ pipe-safe. Shell completion is built in — see [Shell completion](#shell-comple
 | Code | Meaning |
 |---|---|
 | 0 | Clean scan — every plugin ran without failure |
-| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail). A plugin that crashed on a crafted file, or a file over `--max-file-size`, is such a failure. A scan stopped by `--timeout` writes no SBOM |
+| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail). A plugin that crashed on a crafted file, or a file over `--max-file-size`, is such a failure. A scan stopped by `--timeout` writes no SBOM. `upload` has its own exit-code table under [`kunnus upload`](#kunnus-upload-sbom-file) |
 
 ## Shared `sbom` flags
 
@@ -144,21 +144,52 @@ as large as the whole image, behind as well.
 
 ## `kunnus upload <sbom-file>`
 
-Upload an SBOM file to the kunnus platform. Prints the server response to
-stdout.
+Upload a CycloneDX or SPDX JSON SBOM to the kunnus platform
+(`POST /api/sboms/upload`). Prints the server response (JSON) to stdout.
 
 | Flag | Env var | Default | Description |
 |---|---|---|---|
-| `--api-key` (required) | `KUNNUS_API_KEY` | | API key for the kunnus platform |
-| `--component-id` | `KUNNUS_COMPONENT_ID` | | Associate the SBOM with this platform component |
+| `--api-key` (required) | `KUNNUS_API_KEY` | | API key for the kunnus platform. **Set it via the env var**: a key passed as a flag is visible in process listings and shell history |
+| `--component-id` | `KUNNUS_COMPONENT_ID` | | Platform component UUID to file the SBOM under. Mutually exclusive with `--product-id` |
+| `--product-id` | `KUNNUS_PRODUCT_ID` | | Platform product UUID to file the SBOM under. Mutually exclusive with `--component-id` |
+| `--component-version` | `KUNNUS_COMPONENT_VERSION` | from the SBOM | Version the SBOM describes. Defaults to CycloneDX `metadata.component.version`, or the version of the package an SPDX document `DESCRIBES` |
+| `--source` | `KUNNUS_UPLOAD_SOURCE` | detected | How the SBOM reached the platform: `manual_upload` \| `api` \| `github_action` \| `gitlab_ci` \| `jenkins` \| `other_ci`. When unset, it is detected from the CI system: `GITHUB_ACTIONS=true` → `github_action`, `GITLAB_CI=true` → `gitlab_ci`, `JENKINS_URL` set → `jenkins`, `CI` set → `other_ci`, otherwise `api`. In a container, pass the variable through (`docker run -e GITHUB_ACTIONS …`) |
 | `--url` | `KUNNUS_UPLOAD_URL` | `https://app.kunnus.tech/api/sboms/upload` | Upload endpoint |
 
 ```shell
-kunnus upload sbom.cdx.json --api-key "$KUNNUS_API_KEY" --component-id "$KUNNUS_COMPONENT_ID"
+export KUNNUS_API_KEY=...   # never on the command line
+kunnus upload sbom.cdx.json --component-id 3f2b8c1e-5d4a-4f6b-9c0e-1a2b3c4d5e6f
 ```
 
-On upload errors the response body is logged at `info` level rather than
-printed — re-run with `--verbosity info` to see it.
+`KUNNUS_COMPONENT_ID` and `KUNNUS_COMPONENT_VERSION` are shared with the `sbom`
+commands. For `upload` the id must be the **platform** component UUID; using
+that UUID for `sbom --component-id` too keeps one variable for both.
+
+**What is checked before anything is sent.** Ids must be UUIDs, not both
+given; the source must be one of the values above; and a version must be known. A
+CycloneDX root version that merely repeats the version of the kunnus build that
+generated the SBOM — what `kunnus sbom` fills in without `--component-version` —
+does not count: pass `--component-version` in that case. Any failure exits 1
+without contacting the platform.
+
+**What is transmitted.** Exactly one `multipart/form-data` request with the
+SBOM file (field `file`, original file name), `version`, `source`, and
+`componentId` or `productId` if given — plus the `Authorization: Bearer` header.
+Nothing about the host, user or environment is added: source detection reads
+the CI variables above, but only the resulting label is sent.
+
+**Exit codes.**
+
+| Code | Meaning |
+|---|---|
+| 0 | Uploaded. The platform answered `201` (new SBOM) or `200` (it already had this exact SBOM — `"isNew": false`) |
+| 1 | Local validation failed (nothing sent), the request failed, or the platform answered with an error status |
+
+On an error status, stderr carries the HTTP status and the platform's error
+code when it sends one (e.g. `upload failed: 422 Unprocessable Entity
+(sbom_parse_failed)`). The response body itself is logged at `info` level
+rather than printed — re-run with `--verbosity info` to see it. The API key is
+never logged.
 
 ## Shell completion
 

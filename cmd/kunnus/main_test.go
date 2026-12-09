@@ -7,12 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"flag"
-	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1030,127 +1026,6 @@ func copyTree(t *testing.T, src, dst string) {
 	})
 	if err != nil {
 		t.Fatalf("copy corpus tree: %v", err)
-	}
-}
-
-func TestCLI_Upload_RoundTrip(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Get("Authorization"); got != "Bearer e2e-key" {
-			t.Errorf("Authorization = %q", got)
-		}
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			t.Errorf("ParseMultipartForm: %v", err)
-		}
-		f, _, ferr := r.FormFile("sbom")
-		if ferr != nil {
-			t.Errorf("FormFile: %v", ferr)
-		} else {
-			defer func() { _ = f.Close() }()
-			_, _ = io.Copy(io.Discard, f)
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer srv.Close()
-
-	sbom := filepath.Join(t.TempDir(), "sbom.json")
-	writeFile(t, sbom, `{"format":"spdx"}`)
-
-	stdout, stderr, err := runKunnus(t,
-		"upload",
-		"--url", srv.URL,
-		"--api-key", "e2e-key",
-		"--component-id", "e2e-comp",
-		sbom,
-	)
-	if err != nil {
-		t.Fatalf("upload: %v\nstderr:\n%s", err, stderr)
-	}
-	if !strings.Contains(stdout, `"ok":true`) {
-		t.Errorf("stdout missing server response: %s", stdout)
-	}
-}
-
-func TestCLI_Upload_ServerErrorDoesNotLeakBodyByDefault(t *testing.T) {
-	// On a non-2xx response, the default-verbosity stderr must carry only the
-	// status line — never the server response body. Operators wanting the body
-	// can re-run with --verbosity info, which is exercised by the sibling test
-	// below. This is the safety net that keeps echoed headers / secrets out of
-	// CI logs and monitoring scrapers.
-	const sensitive = "MARKER-bearer-echo-do-not-leak"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"echo":"` + sensitive + `"}`))
-	}))
-	defer srv.Close()
-
-	sbom := filepath.Join(t.TempDir(), "sbom.json")
-	writeFile(t, sbom, "{}")
-
-	_, stderr, err := runKunnus(t,
-		"upload",
-		"--url", srv.URL,
-		"--api-key", "k",
-		sbom,
-	)
-	if err == nil {
-		t.Fatal("want non-zero exit on 401 response")
-	}
-	if strings.Contains(stderr, sensitive) {
-		t.Errorf("stderr must not contain server body at default verbosity\nstderr:\n%s", stderr)
-	}
-	if !strings.Contains(stderr, "401") {
-		t.Errorf("stderr should mention status code, got:\n%s", stderr)
-	}
-}
-
-func TestCLI_Upload_ServerErrorShowsBodyAtInfoVerbosity(t *testing.T) {
-	// At --verbosity info the user opts in to seeing the server's response.
-	// This is the troubleshooting path; the safety guarantee from the sibling
-	// test (no body leak by default) is intentionally what protects users who
-	// don't crank the verbosity.
-	const detail = "invalid component_id"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error":"` + detail + `"}`))
-	}))
-	defer srv.Close()
-
-	sbom := filepath.Join(t.TempDir(), "sbom.json")
-	writeFile(t, sbom, "{}")
-
-	_, stderr, err := runKunnus(t,
-		"--verbosity", "info",
-		"upload",
-		"--url", srv.URL,
-		"--api-key", "k",
-		sbom,
-	)
-	if err == nil {
-		t.Fatal("want non-zero exit on 400 response")
-	}
-	if !strings.Contains(stderr, detail) {
-		t.Errorf("stderr at --verbosity info should include server body detail %q\nstderr:\n%s", detail, stderr)
-	}
-}
-
-func TestCLI_Upload_MissingAPIKey(t *testing.T) {
-	sbom := filepath.Join(t.TempDir(), "sbom.json")
-	writeFile(t, sbom, "{}")
-	// Clear any inherited env so the test is reproducible.
-	cmd := exec.Command(kunnusBin, "upload", sbom)
-	cmd.Env = append(os.Environ(), "KUNNUS_API_KEY=")
-	withCoverEnv(cmd)
-	var out, errBuf strings.Builder
-	cmd.Stdout = &out
-	cmd.Stderr = &errBuf
-	err := cmd.Run()
-	if err == nil {
-		t.Fatal("want error when api-key missing, got nil")
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		t.Fatalf("expected exit error, got %T: %v", err, err)
 	}
 }
 

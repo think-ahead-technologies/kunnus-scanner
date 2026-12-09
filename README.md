@@ -49,18 +49,25 @@ Your IoT gateway firmware is built in a CI/CD pipeline with weekly releases and 
 
 ```yaml
 - name: Generate SBOM
+  env:
+    # The release version lands in the SBOM; `kunnus upload` reads it from there.
+    KUNNUS_COMPONENT_VERSION: ${{ github.ref_name }}
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src -e KUNNUS_COMPONENT_VERSION \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       sbom repo /src --output /src/sbom.cdx.json
 
 - name: Upload to kunnus platform
   env:
+    # Pass the key only through the environment, never as --api-key on the
+    # command line (process listings, shell history, CI logs).
     KUNNUS_API_KEY: ${{ secrets.KUNNUS_API_KEY }}
+    # The platform component's UUID, from its page on app.kunnus.tech.
     KUNNUS_COMPONENT_ID: ${{ vars.KUNNUS_COMPONENT_ID }}
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src \
       -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID \
+      -e GITHUB_ACTIONS \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       upload /src/sbom.cdx.json
 ```
@@ -98,7 +105,7 @@ The [kunnus platform](https://kunnus.tech) handles that. Upload your SBOMs and m
 - **`kunnus sbom repo [path]`** — scan a source-code tree, auto-detect ecosystems, emit CycloneDX 1.6.
 - **`kunnus sbom os [path]`** — scan an OS or firmware filesystem (auto-detects Linux distro family or Windows registry).
 - **`kunnus sbom container <image|tarball>`** — scan a container image (registry pull, OCI/docker-save tarball, or local docker daemon) with per-layer attribution.
-- **`kunnus upload <file>`** — push an SBOM to `app.kunnus.tech`.
+- **`kunnus upload <file>`** — push a CycloneDX or SPDX JSON SBOM to `app.kunnus.tech`; sends only the file, its version and the platform component/product id.
 
 Override flags (`--target-os`, `--ecosystem`, `--source`, `--enable`, `--disable`) let you bypass auto-detection. `--online-licenses` opts into deps.dev licence lookup (the only scan feature that uses the network; off by default).
 
