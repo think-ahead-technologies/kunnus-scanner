@@ -139,8 +139,11 @@ func enrichRootComponent(c *cyclonedx.Component) {
 	}
 	if c.Version == "" {
 		// Use the kunnus version as a date-of-creation proxy: BSI accepts any
-		// stable identifier for the version field.
+		// stable identifier for the version field. Record that the value is a
+		// backfill, not the product's version, so consumers (upload) can tell
+		// the two apart even when they happen to be equal.
 		c.Version = version.Version
+		applyBSIProps(c, map[string]string{backfilledVersionProp: "true"})
 	}
 	if c.Supplier == nil {
 		c.Supplier = &cyclonedx.OrganizationalEntity{

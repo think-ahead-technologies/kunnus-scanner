@@ -165,8 +165,10 @@ kunnus upload sbom.cdx.json --component-id 3f2b8c1e-5d4a-4f6b-9c0e-1a2b3c4d5e6f
 commands. For `upload` the id must be the **platform** component UUID; using
 that UUID for `sbom --component-id` too keeps one variable for both.
 
-**What is checked before anything is sent.** Ids must be UUIDs, not both
-given; the source must be one of the values above; and a version must be known. A
+**What is checked before anything is sent.** The file must be a regular file of
+at most 50 MiB that parses as CycloneDX JSON (`bomFormat: "CycloneDX"`) or SPDX
+2.x JSON (`spdxVersion: "SPDX-…"`); ids must be UUIDs, not both given; the
+source must be one of the values above; and a version must be known. A
 CycloneDX root version that merely repeats the version of the kunnus build that
 generated the SBOM — what `kunnus sbom` fills in without `--component-version` —
 does not count: pass `--component-version` in that case. Any failure exits 1
@@ -188,8 +190,10 @@ the CI variables above, but only the resulting label is sent.
 On an error status, stderr carries the HTTP status and the platform's error
 code when it sends one (e.g. `upload failed: 422 Unprocessable Entity
 (sbom_parse_failed)`). The response body itself is logged at `info` level
-rather than printed — re-run with `--verbosity info` to see it. The API key is
-never logged.
+rather than printed — re-run with `--verbosity info` to see it. kunnus never
+logs the configured API key itself, but at `info`/`debug` verbosity the
+diagnostic output includes server response bodies, which can contain
+sensitive data if an upstream service echoes request values.
 
 ## Shell completion
 
