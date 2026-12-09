@@ -55,9 +55,9 @@ func uploadCmd() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:    "source",
-				Value:   upload.DefaultSource,
 				Sources: cli.EnvVars("KUNNUS_UPLOAD_SOURCE"),
-				Usage:   "how the SBOM reached the platform: " + strings.Join(upload.Sources(), " | "),
+				Usage: "how the SBOM reached the platform: " + strings.Join(upload.Sources(), " | ") +
+					" (default: detected from the CI system, else " + upload.DefaultSource + ")",
 			},
 		},
 		Action: runUpload,
@@ -72,6 +72,10 @@ func runUpload(ctx context.Context, cmd *cli.Command) error {
 	if cmd.NArg() > 1 {
 		return fmt.Errorf("upload takes one sbom file, got %d arguments", cmd.NArg())
 	}
+	source := cmd.String("source")
+	if source == "" {
+		source = detectUploadSource(os.Getenv)
+	}
 
 	body, err := upload.Do(ctx, upload.Options{
 		URL:         cmd.String("url"),
@@ -79,7 +83,7 @@ func runUpload(ctx context.Context, cmd *cli.Command) error {
 		ComponentID: cmd.String("component-id"),
 		ProductID:   cmd.String("product-id"),
 		Version:     cmd.String("component-version"),
-		Source:      cmd.String("source"),
+		Source:      source,
 		File:        file,
 	})
 	if err != nil {
@@ -95,4 +99,22 @@ func runUpload(ctx context.Context, cmd *cli.Command) error {
 
 	_, _ = fmt.Fprintln(os.Stdout, string(body))
 	return nil
+}
+
+// detectUploadSource labels the upload by the CI system it runs in, using
+// variables the CI system sets itself. Used only when --source is unset; only
+// the resulting label is sent, never the variables.
+func detectUploadSource(getenv func(string) string) string {
+	switch {
+	case getenv("GITHUB_ACTIONS") == "true":
+		return "github_action"
+	case getenv("GITLAB_CI") == "true":
+		return "gitlab_ci"
+	case getenv("JENKINS_URL") != "":
+		return "jenkins"
+	case getenv("CI") != "":
+		return "other_ci"
+	default:
+		return upload.DefaultSource
+	}
 }
