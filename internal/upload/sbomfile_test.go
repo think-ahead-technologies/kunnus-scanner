@@ -30,7 +30,7 @@ func TestInspect_RealFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			info, err := Inspect(data)
+			info, err := InspectSBOM(data)
 			if err != nil {
 				t.Fatalf("Inspect: %v", err)
 			}
@@ -47,13 +47,14 @@ func TestInspect_RealFixtures(t *testing.T) {
 func TestInspect_KunnusPlaceholderVersionIsNotUsed(t *testing.T) {
 	// `kunnus sbom` run without --component-version backfills the root
 	// component's version with its own build version (BSI wants the field
-	// set). That value describes the scanner, not the product; filing the
-	// SBOM under it would put it on the wrong release.
+	// set) and marks it with the kunnus:version-backfilled property. That
+	// value describes the scanner, not the product; filing the SBOM under
+	// it would put it on the wrong release.
 	data, err := os.ReadFile(filepath.Join("testdata", "kunnus-no-version.cdx.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := Inspect(data)
+	info, err := InspectSBOM(data)
 	if err != nil {
 		t.Fatalf("Inspect: %v", err)
 	}
@@ -61,19 +62,33 @@ func TestInspect_KunnusPlaceholderVersionIsNotUsed(t *testing.T) {
 		t.Errorf("Inspect = %+v, want Version empty and PlaceholderVersion 0.0.0-dev", info)
 	}
 
-	// CycloneDX <= 1.4 lists tools as a plain array; same rule.
-	legacy := `{"bomFormat":"CycloneDX","specVersion":"1.4","metadata":{"tools":[{"vendor":"x","name":"kunnus","version":"1.2.1"}],"component":{"name":"w","version":"1.2.1"}}}`
-	info, err = Inspect([]byte(legacy))
+	// The property alone decides: a deliberate --component-version that
+	// happens to equal the generating kunnus build's version is NOT a
+	// placeholder, even though the metadata.tools kunnus entry carries the
+	// same version.
+	equal := `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"tools":{"components":[{"name":"kunnus","version":"1.2.1"}]},"component":{"name":"w","version":"1.2.1"}}}`
+	info, err = InspectSBOM([]byte(equal))
+	if err != nil {
+		t.Fatalf("Inspect equal: %v", err)
+	}
+	if info.Version != "1.2.1" || info.PlaceholderVersion != "" {
+		t.Errorf("equal version without property: Inspect = %+v, want Version 1.2.1 and no placeholder", info)
+	}
+
+	// CycloneDX <= 1.4 lists tools as a plain array; the property rule is
+	// shape-independent.
+	legacy := `{"bomFormat":"CycloneDX","specVersion":"1.4","metadata":{"tools":[{"vendor":"x","name":"kunnus","version":"1.2.1"}],"component":{"name":"w","version":"1.2.1","properties":[{"name":"kunnus:version-backfilled","value":"true"}]}}}`
+	info, err = InspectSBOM([]byte(legacy))
 	if err != nil {
 		t.Fatalf("Inspect legacy: %v", err)
 	}
 	if info.Version != "" || info.PlaceholderVersion != "1.2.1" {
-		t.Errorf("legacy tools: Inspect = %+v, want placeholder 1.2.1", info)
+		t.Errorf("legacy tools with property: Inspect = %+v, want placeholder 1.2.1", info)
 	}
 
 	// Another tool sharing the root version is no evidence of a placeholder.
 	other := `{"bomFormat":"CycloneDX","specVersion":"1.6","metadata":{"tools":{"components":[{"name":"syft","version":"1.2.1"}]},"component":{"name":"w","version":"1.2.1"}}}`
-	info, err = Inspect([]byte(other))
+	info, err = InspectSBOM([]byte(other))
 	if err != nil {
 		t.Fatalf("Inspect other: %v", err)
 	}
@@ -96,9 +111,9 @@ func TestInspect_RejectsNonSBOMs(t *testing.T) {
 	}
 	for name, body := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := Inspect([]byte(body))
+			_, err := InspectSBOM([]byte(body))
 			if !errors.Is(err, ErrNotSBOM) {
-				t.Fatalf("Inspect(%q) err = %v, want ErrNotSBOM", body, err)
+				t.Fatalf("InspectSBOM(%q) err = %v, want ErrNotSBOM", body, err)
 			}
 		})
 	}
@@ -117,7 +132,7 @@ func TestInspect_NoVersionIsNotAnError(t *testing.T) {
 	}
 	for name, body := range tests {
 		t.Run(name, func(t *testing.T) {
-			info, err := Inspect([]byte(body))
+			info, err := InspectSBOM([]byte(body))
 			if err != nil {
 				t.Fatalf("Inspect: %v", err)
 			}
@@ -142,7 +157,7 @@ func TestInspect_SPDXNeverGuessesFromUndescribedPackages(t *testing.T) {
 	    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-app"}
 	  ]
 	}`
-	info, err := Inspect([]byte(body))
+	info, err := InspectSBOM([]byte(body))
 	if err != nil {
 		t.Fatalf("Inspect: %v", err)
 	}
@@ -155,7 +170,7 @@ func TestInspect_ErrorDoesNotEchoContent(t *testing.T) {
 	// The file may be anything the user pointed at (a .env, a key). Keep its
 	// bytes out of error messages that end up in CI logs.
 	const secret = "AKIA-not-an-sbom-SECRET"
-	_, err := Inspect([]byte(`{"token":"` + secret + `"}`))
+	_, err := InspectSBOM([]byte(`{"token":"` + secret + `"}`))
 	if err == nil {
 		t.Fatal("want error")
 	}

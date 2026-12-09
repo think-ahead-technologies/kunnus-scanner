@@ -110,10 +110,10 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 		// supply their own *http.Client or a context.WithTimeout.
 		opts.Client = &http.Client{}
 	}
-	fields, err := idFields(opts.ComponentID, opts.ProductID)
-	if err != nil {
+	if err := validatePlatformIDs(opts.ComponentID, opts.ProductID); err != nil {
 		return nil, err
 	}
+	fields := platformIDFields(opts.ComponentID, opts.ProductID)
 	source := opts.Source
 	if source == "" {
 		source = DefaultSource
@@ -126,9 +126,9 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	info, err := Inspect(data)
+	info, err := InspectSBOM(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", filepath.Base(opts.File), err)
+		return nil, fmt.Errorf("%w: %s", err, filepath.Base(opts.File))
 	}
 	version := strings.TrimSpace(opts.Version)
 	if version == "" {
@@ -141,17 +141,10 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("%w: pass --component-version (KUNNUS_COMPONENT_VERSION), or generate the SBOM with it so metadata.component.version is set", ErrNoVersion)
 	}
 
-	body, contentType, err := encodeForm(filepath.Base(opts.File), data, version, source, fields)
+	req, err := newUploadRequest(ctx, opts.URL, opts.APIKey, filepath.Base(opts.File), data, version, source, fields)
 	if err != nil {
 		return nil, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, opts.URL, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Authorization", "Bearer "+opts.APIKey)
 
 	resp, err := opts.Client.Do(req)
 	if err != nil {
@@ -176,28 +169,35 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 	return respBody, nil
 }
 
-// idFields validates the optional platform ids and returns the multipart
-// fields they become.
-func idFields(componentID, productID string) ([][2]string, error) {
+// validatePlatformIDs checks the optional platform ids: at most one may be
+// set, and a set one must be a platform UUID.
+func validatePlatformIDs(componentID, productID string) error {
 	componentID, productID = strings.TrimSpace(componentID), strings.TrimSpace(productID)
 	if componentID != "" && productID != "" {
-		return nil, fmt.Errorf("%w: pass one of --component-id or --product-id", ErrConflictingIDs)
+		return fmt.Errorf("%w: pass one of --component-id or --product-id", ErrConflictingIDs)
 	}
-	var fields [][2]string
-	for _, f := range [][2]string{{"componentId", componentID}, {"productId", productID}} {
+	for _, f := range [][2]string{{"--component-id", componentID}, {"--product-id", productID}} {
 		if f[1] == "" {
 			continue
 		}
 		if err := uuid.Validate(f[1]); err != nil {
-			flag := "--component-id"
-			if f[0] == "productId" {
-				flag = "--product-id"
-			}
-			return nil, fmt.Errorf("%s %w (copy it from the component or product page on the platform)", flag, ErrInvalidID)
+			return fmt.Errorf("%s %w (copy it from the component or product page on the platform)", f[0], ErrInvalidID)
 		}
-		fields = append(fields, f)
 	}
-	return fields, nil
+	return nil
+}
+
+// platformIDFields maps the validated ids to the multipart fields they
+// become. Field names are case-sensitive on the server, which ignores any
+// it doesn't know.
+func platformIDFields(componentID, productID string) [][2]string {
+	var fields [][2]string
+	for _, f := range [][2]string{{"componentId", strings.TrimSpace(componentID)}, {"productId", strings.TrimSpace(productID)}} {
+		if f[1] != "" {
+			fields = append(fields, f)
+		}
+	}
+	return fields
 }
 
 // readSBOM reads the file, refusing anything over MaxSBOMBytes before reading
@@ -229,28 +229,36 @@ func readSBOM(path string) ([]byte, error) {
 	return data, nil
 }
 
-// encodeForm builds the multipart body in the backend's contract. Field
-// names are case-sensitive on the server, which ignores any it doesn't know.
-func encodeForm(filename string, data []byte, version, source string, ids [][2]string) ([]byte, string, error) {
+// newUploadRequest builds the multipart POST request in the backend's
+// contract: the SBOM file part plus the version, source and id fields. The
+// Content-Type (with the random multipart boundary) comes from the writer
+// and is set on the request here, so no caller ever handles it.
+func newUploadRequest(ctx context.Context, url, apiKey, filename string, data []byte, version, source string, ids [][2]string) (*http.Request, error) {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	part, err := w.CreateFormFile("file", filename)
 	if err != nil {
-		return nil, "", fmt.Errorf("create form file: %w", err)
+		return nil, fmt.Errorf("create form file: %w", err)
 	}
 	if _, err := part.Write(data); err != nil {
-		return nil, "", fmt.Errorf("write sbom body: %w", err)
+		return nil, fmt.Errorf("write sbom body: %w", err)
 	}
 	fields := append([][2]string{{"version", version}, {"source", source}}, ids...)
 	for _, f := range fields {
 		if err := w.WriteField(f[0], f[1]); err != nil {
-			return nil, "", fmt.Errorf("write %s: %w", f[0], err)
+			return nil, fmt.Errorf("write %s: %w", f[0], err)
 		}
 	}
 	if err := w.Close(); err != nil {
-		return nil, "", fmt.Errorf("close multipart: %w", err)
+		return nil, fmt.Errorf("close multipart: %w", err)
 	}
-	return body.Bytes(), w.FormDataContentType(), nil
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &body)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	return req, nil
 }
 
 // errorCodePattern matches the backend's error codes (bad_request,

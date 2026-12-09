@@ -69,6 +69,10 @@
         {
           "name": "bsi:component:filename",
           "value": "go"
+        },
+        {
+          "name": "kunnus:version-backfilled",
+          "value": "true"
         }
       ]
     },

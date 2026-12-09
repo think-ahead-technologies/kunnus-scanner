@@ -20,11 +20,15 @@ const e2eComponentID = "3f2b8c1e-5d4a-4f6b-9c0e-1a2b3c4d5e6f"
 
 // clearedUploadEnv empties the upload variables first so a developer's shell
 // cannot leak into a test, and the CI markers so the detected upload source
-// is the same on a laptop and on a CI runner.
+// is the same on a laptop and on a CI runner. KUNNUS_VERBOSITY is pinned to
+// warn: an inherited info/debug would make the default-verbosity test log
+// response bodies and fail its marker assertion (the explicit --verbosity
+// flags below still win).
 var clearedUploadEnv = []string{
 	"KUNNUS_API_KEY=", "KUNNUS_UPLOAD_URL=", "KUNNUS_COMPONENT_ID=", "KUNNUS_PRODUCT_ID=",
 	"KUNNUS_COMPONENT_VERSION=", "KUNNUS_UPLOAD_SOURCE=", "KUNNUS_UPLOAD_TIMEOUT=",
 	"GITHUB_ACTIONS=", "GITLAB_CI=", "JENKINS_URL=", "CI=",
+	"KUNNUS_VERBOSITY=warn",
 }
 
 // runUploadEnv runs the binary with the upload variables cleared plus extra
@@ -78,12 +82,15 @@ func newUploadServer(t *testing.T, status int, respBody string) (*httptest.Serve
 	return srv, c
 }
 
-// generateSBOM produces a real kunnus SBOM over the go fixture.
+// generateSBOM produces a real kunnus SBOM over the go fixture. It goes
+// through the same cleared environment as the upload runs, so an inherited
+// KUNNUS_COMPONENT_VERSION cannot leak a version into the "unversioned"
+// fixture; explicit extra args still apply on top.
 func generateSBOM(t *testing.T, extra ...string) string {
 	t.Helper()
 	out := filepath.Join(t.TempDir(), "kunnus_sbom.cdx.json")
 	args := append([]string{"sbom", "repo", filepath.Join(corpusDir(t), "go"), "-o", out}, extra...)
-	if _, stderr, err := runKunnus(t, args...); err != nil {
+	if _, stderr, err := runKunnusEnv(t, clearedUploadEnv, args...); err != nil {
 		t.Fatalf("sbom repo: %v\nstderr:\n%s", err, stderr)
 	}
 	return out

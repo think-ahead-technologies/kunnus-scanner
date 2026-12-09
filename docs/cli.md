@@ -190,8 +190,10 @@ the CI variables above, but only the resulting label is sent.
 On an error status, stderr carries the HTTP status and the platform's error
 code when it sends one (e.g. `upload failed: 422 Unprocessable Entity
 (sbom_parse_failed)`). The response body itself is logged at `info` level
-rather than printed — re-run with `--verbosity info` to see it. The API key is
-never logged.
+rather than printed — re-run with `--verbosity info` to see it. kunnus never
+logs the configured API key itself, but at `info`/`debug` verbosity the
+diagnostic output includes server response bodies, which can contain
+sensitive data if an upstream service echoes request values.
 
 ## Shell completion
 

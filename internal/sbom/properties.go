@@ -107,6 +107,14 @@ func distinctSortedIndices(layers []*extractor.LayerMetadata) []int {
 // property.
 const cpePropAlias = "kunnus:cpe"
 
+// backfilledVersionProp marks the root component's version as a backfill:
+// `kunnus sbom` run without --component-version fills the field with its own
+// build version (BSI wants it set), which says nothing about the scanned
+// product. The property is the provenance record — upload reads it instead of
+// guessing from version equality, so a deliberate --component-version that
+// happens to equal the scanner version is preserved.
+const backfilledVersionProp = "kunnus:version-backfilled"
+
 // BSI property keys. Values are the JSON strings "true" or "false" — they're
 // treated as text by both CDX and the sbomqs evaluator, so we encode them as
 // strings rather than booleans.
