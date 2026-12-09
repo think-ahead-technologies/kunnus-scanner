@@ -4,6 +4,7 @@ package container
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"github.com/think-ahead/kunnus-scanner/internal/mode"
 )
@@ -221,5 +223,119 @@ func TestHTTPSOnlyRefusesOtherSchemes(t *testing.T) {
 	req := httptest.NewRequest("GET", "ftp://example.com/x", nil)
 	if _, err := (httpsOnly{next: nil}).RoundTrip(req); err == nil {
 		t.Error("httpsOnly must refuse a non-http(s) scheme")
+	}
+}
+
+// TestPlan_HTTPSPrefixReference guards that a URL-style https:// image
+// reference is accepted again: the scheme is stripped before parsing, and the
+// normalized reference is what the --require-digest check and the pull see.
+// http:// stays a parse error so plain HTTP still needs --insecure-registry.
+func TestPlan_HTTPSPrefixReference(t *testing.T) {
+	tagRef, digestRef := startPlaintextRegistry(t, randomImage(t))
+	isolatedTempDir(t)
+
+	// https:// tag: pulls with the insecure opt-in.
+	plan, err := New().Plan(context.Background(), "https://"+tagRef, mode.Overrides{
+		Source:           string(SourceRemote),
+		InsecureRegistry: true,
+	})
+	if err != nil {
+		t.Fatalf("https:// tag reference with InsecureRegistry: %v", err)
+	}
+	if plan.Component.Name != tagRef {
+		t.Errorf("root component name = %q, want the normalized reference %q", plan.Component.Name, tagRef)
+	}
+	_ = plan.Close()
+
+	// https:// tag with --require-digest: refused by the digest check, not by
+	// the parser.
+	_, err = New().Plan(context.Background(), "https://"+tagRef, mode.Overrides{
+		Source:           string(SourceRemote),
+		InsecureRegistry: true,
+		RequireDigest:    true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "--require-digest") {
+		t.Fatalf("https:// tag with RequireDigest: err = %v, want a --require-digest refusal", err)
+	}
+
+	// https:// digest: accepted.
+	plan, err = New().Plan(context.Background(), "https://"+digestRef, mode.Overrides{
+		Source:           string(SourceRemote),
+		InsecureRegistry: true,
+		RequireDigest:    true,
+	})
+	if err != nil {
+		t.Fatalf("https:// digest reference with RequireDigest: %v", err)
+	}
+	_ = plan.Close()
+
+	// http:// is not stripped: still a parse error even with the opt-in.
+	_, err = New().Plan(context.Background(), "http://"+tagRef, mode.Overrides{
+		Source:           string(SourceRemote),
+		InsecureRegistry: true,
+	})
+	if err == nil {
+		t.Fatal("http:// reference must stay a parse error; plain HTTP requires dropping the scheme and passing --insecure-registry")
+	}
+}
+
+// stubImage/stubLayer are minimal v1.Image/v1.Layer fakes for verifyLayers.
+type stubLayer struct {
+	openErr  error
+	readErr  error
+	openOK   bool
+	readFull bool
+}
+
+func (l stubLayer) Digest() (v1.Hash, error)            { return v1.Hash{}, nil }
+func (l stubLayer) DiffID() (v1.Hash, error)            { return v1.Hash{}, nil }
+func (l stubLayer) Size() (int64, error)                { return 0, nil }
+func (l stubLayer) MediaType() (types.MediaType, error) { return "", nil }
+func (l stubLayer) Uncompressed() (io.ReadCloser, error) {
+	return nil, errors.New("unimplemented")
+}
+func (l stubLayer) Compressed() (io.ReadCloser, error) {
+	if l.openErr != nil {
+		return nil, l.openErr
+	}
+	return &stubBlob{readErr: l.readErr}, nil
+}
+
+type stubBlob struct{ readErr error }
+
+func (b *stubBlob) Read(p []byte) (int, error) {
+	if b.readErr != nil {
+		return 0, b.readErr
+	}
+	return 0, io.EOF
+}
+func (b *stubBlob) Close() error { return nil }
+
+type stubImage struct{ layers []v1.Layer }
+
+func (s stubImage) Layers() ([]v1.Layer, error)             { return s.layers, nil }
+func (s stubImage) MediaType() (types.MediaType, error)     { return "", nil }
+func (s stubImage) Size() (int64, error)                    { return 0, nil }
+func (s stubImage) ConfigName() (v1.Hash, error)            { return v1.Hash{}, nil }
+func (s stubImage) ConfigFile() (*v1.ConfigFile, error)     { return nil, nil }
+func (s stubImage) RawConfigFile() ([]byte, error)          { return nil, nil }
+func (s stubImage) Digest() (v1.Hash, error)                { return v1.Hash{}, nil }
+func (s stubImage) Manifest() (*v1.Manifest, error)         { return nil, nil }
+func (s stubImage) RawManifest() ([]byte, error)            { return nil, nil }
+func (s stubImage) LayerByDigest(v1.Hash) (v1.Layer, error) { return nil, nil }
+func (s stubImage) LayerByDiffID(v1.Hash) (v1.Layer, error) { return nil, nil }
+
+// TestVerifyLayers guards the --require-digest layer guarantee: every layer's
+// blob stream is drained to EOF through the verifying reader, so a blob that
+// fails to open or whose stream errors mid-read fails the plan.
+func TestVerifyLayers(t *testing.T) {
+	if err := verifyLayers(stubImage{layers: []v1.Layer{stubLayer{}}}); err != nil {
+		t.Errorf("verifyLayers on a readable blob: %v", err)
+	}
+	if err := verifyLayers(stubImage{layers: []v1.Layer{stubLayer{openErr: errors.New("blob gone")}}}); err == nil {
+		t.Error("verifyLayers must fail when a layer blob cannot be opened")
+	}
+	if err := verifyLayers(stubImage{layers: []v1.Layer{stubLayer{readErr: errors.New("checksum mismatch")}}}); err == nil {
+		t.Error("verifyLayers must fail when a layer stream errors before EOF (digest check never ran)")
 	}
 }

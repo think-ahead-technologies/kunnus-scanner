@@ -5,11 +5,14 @@ package container
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	scalibr "github.com/google/osv-scalibr"
 	scalibrimage "github.com/google/osv-scalibr/artifact/image/layerscanning/image"
@@ -78,6 +81,13 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 	if target == "" {
 		return nil, fmt.Errorf("a container image reference or tarball path is required")
 	}
+	// A registry reference may be written URL-style with an https:// scheme.
+	// name.ParseReference rejects any scheme prefix, so strip only https:// and
+	// use the normalized reference everywhere below — the --require-digest
+	// check, the pull, the series identity, and the root component name all
+	// see the same string. http:// is deliberately left in place: it stays a
+	// parse error, so plain HTTP still requires --insecure-registry.
+	target = strings.TrimPrefix(target, "https://")
 
 	src := resolveSource(target, sourceFromOverrides(ov))
 	if ov.RequireDigest && src == SourceRemote {
@@ -85,7 +95,7 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 			return nil, err
 		}
 	}
-	img, err := openImage(ctx, target, src, ov.InsecureRegistry)
+	img, err := openImage(ctx, target, src, ov.InsecureRegistry, ov.RequireDigest && src == SourceRemote)
 	if err != nil {
 		return nil, fmt.Errorf("open image: %w", err)
 	}
@@ -197,7 +207,7 @@ func resolveSource(ref string, src Source) Source {
 	return SourceRemote
 }
 
-func openImage(ctx context.Context, ref string, src Source, insecure bool) (*scalibrimage.Image, error) {
+func openImage(ctx context.Context, ref string, src Source, insecure, requireDigest bool) (*scalibrimage.Image, error) {
 	cfg := &scalibrimage.Config{
 		MaxFileBytes:    maxFileBytes,
 		MaxSymlinkDepth: maxSymlinkDepth,
@@ -216,7 +226,7 @@ func openImage(ctx context.Context, ref string, src Source, insecure bool) (*sca
 		}
 		return img, nil
 	case SourceRemote:
-		img, err := pullRemote(ctx, ref, cfg, insecure)
+		img, err := pullRemote(ctx, ref, cfg, insecure, requireDigest)
 		if err != nil {
 			return nil, fmt.Errorf("pull image %q: %w", ref, err)
 		}
@@ -229,8 +239,9 @@ func openImage(ctx context.Context, ref string, src Source, insecure bool) (*sca
 // requireDigest rejects a registry reference that is not pinned by digest.
 // A tag is mutable: the registry can serve different content under it on the
 // next pull. A digest reference makes go-containerregistry verify that the
-// manifest it receives hashes to the requested digest (layer blobs are always
-// digest-verified), so the scanned bytes are exactly the ones named.
+// manifest it receives hashes to the requested digest, and pullRemote then
+// drains every layer blob to EOF through the verifying reader, so the layer
+// digests are enforced too and the scanned bytes are exactly the ones named.
 func requireDigest(target string) error {
 	if _, err := name.NewDigest(target); err != nil {
 		return fmt.Errorf("--require-digest: %q is not pinned by digest (want <name>@sha256:<hex>): %w", target, err)
@@ -248,7 +259,7 @@ func requireDigest(target string) error {
 // TLS error instead of being used silently. insecure (--insecure-registry)
 // restores plaintext as an explicit opt-in for every registry: https is tried
 // first and http is the fallback.
-func pullRemote(ctx context.Context, ref string, cfg *scalibrimage.Config, insecure bool) (*scalibrimage.Image, error) {
+func pullRemote(ctx context.Context, ref string, cfg *scalibrimage.Config, insecure, requireDigest bool) (*scalibrimage.Image, error) {
 	var nameOpts []name.Option
 	opts := []remote.Option{remote.WithContext(ctx)}
 	if insecure {
@@ -267,7 +278,45 @@ func pullRemote(ctx context.Context, ref string, cfg *scalibrimage.Config, insec
 		}
 		return nil, err
 	}
+	if requireDigest {
+		// The digest pin covers the manifest, which remote.Image already
+		// verified above. A layer blob's digest is checked only when its
+		// stream reaches EOF, and scalibr stops reading each layer at the tar
+		// end-of-archive marker — before the compressed stream ends — so the
+		// verifying reader would never run its check. Drain every layer now,
+		// before the plan is accepted, so a registry cannot serve different
+		// layer contents under a pinned image.
+		if err := verifyLayers(v1img); err != nil {
+			return nil, fmt.Errorf("verify pinned layers of %s: %w", parsed.Name(), err)
+		}
+	}
 	return scalibrimage.FromV1Image(v1img, cfg)
+}
+
+// verifyLayers reads each layer's compressed blob stream to EOF through
+// go-containerregistry's digest- and size-verifying reader, so the check runs
+// exactly once per blob; any checksum or size mismatch is returned as an
+// error. Images whose layers verify keep working unchanged.
+func verifyLayers(img v1.Image) error {
+	layers, err := img.Layers()
+	if err != nil {
+		return fmt.Errorf("list layers: %w", err)
+	}
+	for i, l := range layers {
+		rc, err := l.Compressed()
+		if err != nil {
+			return fmt.Errorf("layer %d: open blob: %w", i, err)
+		}
+		_, readErr := io.Copy(io.Discard, rc)
+		closeErr := rc.Close()
+		if readErr != nil {
+			return fmt.Errorf("layer %d: verify blob: %w", i, readErr)
+		}
+		if closeErr != nil {
+			return fmt.Errorf("layer %d: close blob: %w", i, closeErr)
+		}
+	}
+	return nil
 }
 
 // httpsOnly is an http.RoundTripper that upgrades every plaintext request to
