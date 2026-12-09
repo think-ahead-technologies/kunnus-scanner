@@ -64,6 +64,19 @@ Notes:
   build command can contain commas (breaking the comma-joined form) and is
   recoverable from the image config via the layer's DiffID.
 
+## `kunnus:version-backfilled` — root-component version provenance
+
+Present **only on the SBOM's root component** (`metadata.component`), for
+**all scan modes**, and only when `kunnus sbom` was run **without**
+`--component-version` (or `KUNNUS_COMPONENT_VERSION`). In that case BSI
+TR-03183-2 still requires the version field to be set, so kunnus fills it
+with its own build version — a value that describes the scanner, not the
+scanned product. The property records that provenance explicitly:
+
+| Key | Value | Meaning |
+|---|---|---|
+| `kunnus:version-backfilled` | `true` | `metadata.component.version` is the generating kunnus build's own version, not the product's. Consumers (e.g. `kunnus upload`) must not file the SBOM under it. Absent when the version was stated explicitly — even if it happens to equal the scanner version. |
+
 ## `kunnus:vendored:*` — vendored C/C++ source attribution
 
 Present **only for repo scans** (`kunnus sbom repo`), on the synthetic

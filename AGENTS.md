@@ -85,7 +85,7 @@ encoder; the scanner library does the extraction work.
 | `fswalk` | the one list of directory names every walk skips, and the per-name exceptions a caller may carve out of it | everything else |
 | `pluginset` | sorted, deduplicated unions of scalibr plugin-name lists | everything else |
 | `bom` | boundary types between planner (mode) and encoder (sbom) | scalibr, modes, CLI |
-| `upload` | http, file IO | everything else |
+| `upload` | http, file IO, the platform's multipart contract, a minimal CycloneDX/SPDX JSON check (format + described version) | everything else |
 
 ## Licence pipeline
 

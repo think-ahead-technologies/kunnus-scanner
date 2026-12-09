@@ -1,5 +1,5 @@
 // ABOUTME: Tests for bounded reads, bounded zstd decoding and root-confined opens over real temp directories.
-// ABOUTME: Covers the CRA findings directly: /dev/zero symlinks, FIFOs, absolute symlinks out of a rootfs, decompression bombs.
+// ABOUTME: Covers the untrusted-input cases directly: /dev/zero symlinks, FIFOs, absolute symlinks out of a rootfs, decompression bombs.
 package safeio
 
 import (

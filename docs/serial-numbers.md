@@ -44,8 +44,9 @@ serial unless you pass `--component-id`.
 ## The pieces
 
 - **`--component-id`** (`KUNNUS_COMPONENT_ID`) — the stable identity of what
-  you're scanning. Use the same value you use for `kunnus upload
-  --component-id`; any stable, deliberately-assigned handle works. Scans
+  you're scanning. Any stable, deliberately-assigned handle works; the
+  platform component UUID you pass to `kunnus upload --component-id` is the
+  natural choice (upload accepts only that UUID). Scans
   sharing an id + version (in the same mode) produce the same serial number.
 - **`--component-version`** (`KUNNUS_COMPONENT_VERSION`) — the version of the
   scanned component. It lands on the SBOM's root component

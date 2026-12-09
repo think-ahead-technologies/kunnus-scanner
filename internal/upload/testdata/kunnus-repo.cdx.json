@@ -1,0 +1,427 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:f7d66188-0878-888f-9af9-387457702418",
+  "version": 1796712969,
+  "metadata": {
+    "timestamp": "2026-12-08T06:56:09Z",
+    "lifecycles": [
+      {
+        "phase": "pre-build"
+      }
+    ],
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "SCALIBR",
+          "version": "v0.5.3-0.20260817050914-b91454108ed1",
+          "externalReferences": [
+            {
+              "url": "https://github.com/google/osv-scalibr",
+              "type": "website"
+            }
+          ]
+        },
+        {
+          "type": "application",
+          "name": "kunnus",
+          "version": "0.0.0-dev",
+          "externalReferences": [
+            {
+              "url": "https://kunnus.tech",
+              "type": "website"
+            }
+          ]
+        }
+      ]
+    },
+    "authors": [
+      {
+        "name": "ACME GmbH"
+      }
+    ],
+    "component": {
+      "bom-ref": "b766a5c0-bde9-444d-96a5-6d3fdbab358b",
+      "type": "application",
+      "supplier": {
+        "name": "Kunnus",
+        "url": [
+          "https://kunnus.tech"
+        ]
+      },
+      "name": "go",
+      "version": "1.4.2",
+      "properties": [
+        {
+          "name": "bsi:component:filename",
+          "value": "go"
+        },
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        }
+      ]
+    },
+    "manufacturer": {
+      "name": "ACME GmbH",
+      "contact": [
+        {
+          "name": "ACME GmbH"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "7a6c0528-3446-43c0-b78d-f66906ea6cb2",
+      "type": "library",
+      "supplier": {
+        "name": "cyphar.com",
+        "url": [
+          "https://cyphar.com"
+        ]
+      },
+      "name": "cyphar.com/go-pathrs",
+      "version": "0.2.4",
+      "cpe": "cpe:2.3:a:cyphar.com:go-pathrs:0.2.4:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/cyphar.com/go-pathrs@0.2.4",
+      "properties": [
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        },
+        {
+          "name": "bsi:component:filename",
+          "value": "vendor/modules.txt"
+        },
+        {
+          "name": "kunnus:unknown:hash",
+          "value": "true"
+        },
+        {
+          "name": "kunnus:unknown:license",
+          "value": "true"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "vendor/modules.txt"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "89f91533-3595-406c-88b1-e4a938c1af76",
+      "type": "library",
+      "supplier": {
+        "name": "dario.cat",
+        "url": [
+          "https://dario.cat"
+        ]
+      },
+      "name": "dario.cat/mergo",
+      "version": "1.0.2",
+      "cpe": "cpe:2.3:a:dario.cat:mergo:1.0.2:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/dario.cat/mergo@1.0.2",
+      "properties": [
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        },
+        {
+          "name": "bsi:component:filename",
+          "value": "vendor/modules.txt"
+        },
+        {
+          "name": "kunnus:unknown:hash",
+          "value": "true"
+        },
+        {
+          "name": "kunnus:unknown:license",
+          "value": "true"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "vendor/modules.txt"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "f8cc90b1-7807-4434-90ce-049f652eb15f",
+      "type": "library",
+      "supplier": {
+        "name": "adalogics",
+        "url": [
+          "https://github.com/adalogics"
+        ]
+      },
+      "name": "github.com/AdaLogics/go-fuzz-headers",
+      "version": "0.0.0-20240806141605-e8a1dd7889d6",
+      "cpe": "cpe:2.3:a:adalogics:go-fuzz-headers:0.0.0-20240806141605-e8a1dd7889d6:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/github.com/adalogics/go-fuzz-headers@0.0.0-20240806141605-e8a1dd7889d6",
+      "properties": [
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        },
+        {
+          "name": "bsi:component:filename",
+          "value": "vendor/modules.txt"
+        },
+        {
+          "name": "kunnus:unknown:hash",
+          "value": "true"
+        },
+        {
+          "name": "kunnus:unknown:license",
+          "value": "true"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "vendor/modules.txt"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "ad3493c8-94a0-4a43-8a38-be7669566e3d",
+      "type": "library",
+      "supplier": {
+        "name": "microsoft",
+        "url": [
+          "https://github.com/microsoft"
+        ]
+      },
+      "name": "github.com/Microsoft/go-winio",
+      "version": "0.6.3-0.20251027160822-ad3df93bed29",
+      "cpe": "cpe:2.3:a:microsoft:go-winio:0.6.3-0.20251027160822-ad3df93bed29:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/github.com/microsoft/go-winio@0.6.3-0.20251027160822-ad3df93bed29",
+      "properties": [
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        },
+        {
+          "name": "bsi:component:filename",
+          "value": "vendor/modules.txt"
+        },
+        {
+          "name": "kunnus:unknown:hash",
+          "value": "true"
+        },
+        {
+          "name": "kunnus:unknown:license",
+          "value": "true"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "vendor/modules.txt"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "c57cb48a-026f-4c71-9355-64c48cd11fa7",
+      "type": "library",
+      "supplier": {
+        "name": "stretchr",
+        "url": [
+          "https://github.com/stretchr"
+        ]
+      },
+      "name": "github.com/stretchr/testify",
+      "version": "1.8.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a5282268c6655dfb47a66e4bed5d7ead507e01927274ab0cc6c401209c383ca9"
+        }
+      ],
+      "cpe": "cpe:2.3:a:stretchr:testify:1.8.0:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/github.com/stretchr/testify@1.8.0",
+      "externalReferences": [
+        {
+          "url": "",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "a5282268c6655dfb47a66e4bed5d7ead507e01927274ab0cc6c401209c383ca9"
+            }
+          ],
+          "type": "distribution"
+        }
+      ],
+      "properties": [
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        },
+        {
+          "name": "bsi:component:filename",
+          "value": "go.mod"
+        },
+        {
+          "name": "kunnus:unknown:license",
+          "value": "true"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "go.mod"
+          }
+        ]
+      }
+    },
+    {
+      "bom-ref": "63c48260-16b2-4f48-8f47-e82772c11bcb",
+      "type": "library",
+      "supplier": {
+        "name": "The Go Authors",
+        "url": [
+          "https://go.dev"
+        ]
+      },
+      "name": "stdlib",
+      "version": "1.21",
+      "cpe": "cpe:2.3:a:golang:go:1.21:*:*:*:*:*:*:*",
+      "purl": "pkg:golang/stdlib@1.21",
+      "properties": [
+        {
+          "name": "bsi:component:executable",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:archive",
+          "value": "false"
+        },
+        {
+          "name": "bsi:component:structured",
+          "value": "true"
+        },
+        {
+          "name": "bsi:component:filename",
+          "value": "go.mod"
+        },
+        {
+          "name": "kunnus:unknown:hash",
+          "value": "true"
+        },
+        {
+          "name": "kunnus:unknown:license",
+          "value": "true"
+        }
+      ],
+      "evidence": {
+        "occurrences": [
+          {
+            "location": "go.mod"
+          }
+        ]
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "b766a5c0-bde9-444d-96a5-6d3fdbab358b",
+      "dependsOn": [
+        "7a6c0528-3446-43c0-b78d-f66906ea6cb2",
+        "89f91533-3595-406c-88b1-e4a938c1af76",
+        "f8cc90b1-7807-4434-90ce-049f652eb15f",
+        "ad3493c8-94a0-4a43-8a38-be7669566e3d",
+        "c57cb48a-026f-4c71-9355-64c48cd11fa7",
+        "63c48260-16b2-4f48-8f47-e82772c11bcb"
+      ]
+    },
+    {
+      "ref": "7a6c0528-3446-43c0-b78d-f66906ea6cb2"
+    },
+    {
+      "ref": "89f91533-3595-406c-88b1-e4a938c1af76"
+    },
+    {
+      "ref": "f8cc90b1-7807-4434-90ce-049f652eb15f"
+    },
+    {
+      "ref": "ad3493c8-94a0-4a43-8a38-be7669566e3d"
+    },
+    {
+      "ref": "c57cb48a-026f-4c71-9355-64c48cd11fa7"
+    },
+    {
+      "ref": "63c48260-16b2-4f48-8f47-e82772c11bcb"
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete",
+      "dependencies": [
+        "b766a5c0-bde9-444d-96a5-6d3fdbab358b",
+        "7a6c0528-3446-43c0-b78d-f66906ea6cb2",
+        "89f91533-3595-406c-88b1-e4a938c1af76",
+        "f8cc90b1-7807-4434-90ce-049f652eb15f",
+        "ad3493c8-94a0-4a43-8a38-be7669566e3d",
+        "c57cb48a-026f-4c71-9355-64c48cd11fa7",
+        "63c48260-16b2-4f48-8f47-e82772c11bcb"
+      ]
+    }
+  ]
+}

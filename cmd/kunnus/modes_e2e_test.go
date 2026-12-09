@@ -1,5 +1,5 @@
-// ABOUTME: Binary e2e for the CRA Annex I fixes in container mode: deterministic image-blob cleanup
-// ABOUTME: and https-only registry pulls.
+// ABOUTME: Binary e2e for container mode's operational guarantees: deterministic
+// ABOUTME: image-blob cleanup and https-only registry pulls.
 package main_test
 
 import (
@@ -98,8 +98,8 @@ func TestCLI_SBOM_Container_RemovesImageBlob(t *testing.T) {
 	}
 }
 
-// TestCLI_SBOM_Container_RegistryTransport guards CRA Annex I audit finding
-// A1-19 through the real binary: a registry on a loopback address speaking
+// TestCLI_SBOM_Container_RegistryTransport guards the registry transport
+// policy through the real binary: a registry on a loopback address speaking
 // plain http is refused by default (go-containerregistry alone would use
 // cleartext for it), accepted with --insecure-registry, and --require-digest
 // refuses a mutable tag while accepting a digest reference.

@@ -93,9 +93,9 @@ func startPlaintextRegistry(t *testing.T, img v1.Image) (tagRef, digestRef strin
 	return tagRef, host + "/kunnus/fixture@" + d.String()
 }
 
-// TestPlan_CloseRemovesImageBlob guards CRA Annex I audit finding A1-06: the
-// unpacked image blob scalibr stages in $TMPDIR must be released by the
-// plan's Close hook, not left to a garbage-collection finaliser.
+// TestPlan_CloseRemovesImageBlob guards that the unpacked image blob scalibr
+// stages in $TMPDIR is released by the plan's Close hook, not left to a
+// garbage-collection finaliser.
 func TestPlan_CloseRemovesImageBlob(t *testing.T) {
 	tarPath := writeTarball(t, randomImage(t))
 	tmp := isolatedTempDir(t)
@@ -136,9 +136,9 @@ func TestPlan_ConfigErrorReleasesImageBlob(t *testing.T) {
 	}
 }
 
-// TestPlan_RegistryHTTPSOnlyByDefault guards audit finding A1-19: a loopback
-// registry (go-containerregistry would use plain http for it) must not be
-// pulled over cleartext unless the operator opts in.
+// TestPlan_RegistryHTTPSOnlyByDefault guards that a loopback registry
+// (go-containerregistry would use plain http for it) is not pulled over
+// cleartext unless the operator opts in.
 func TestPlan_RegistryHTTPSOnlyByDefault(t *testing.T) {
 	tagRef, _ := startPlaintextRegistry(t, randomImage(t))
 	tmp := isolatedTempDir(t)
