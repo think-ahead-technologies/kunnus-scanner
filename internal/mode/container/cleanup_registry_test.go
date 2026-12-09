@@ -281,10 +281,8 @@ func TestPlan_HTTPSPrefixReference(t *testing.T) {
 
 // stubImage/stubLayer are minimal v1.Image/v1.Layer fakes for verifyLayers.
 type stubLayer struct {
-	openErr  error
-	readErr  error
-	openOK   bool
-	readFull bool
+	openErr error
+	readErr error
 }
 
 func (l stubLayer) Digest() (v1.Hash, error)            { return v1.Hash{}, nil }
