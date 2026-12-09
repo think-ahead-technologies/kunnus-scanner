@@ -4,6 +4,7 @@ package repo
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,5 +58,28 @@ func TestPlan_SymlinkedRootIsCanonicalised(t *testing.T) {
 		if !strings.HasPrefix(d, want+string(filepath.Separator)) {
 			t.Errorf("DirsToSkip entry %q is not under the canonical root %q; scalibr would not match it", d, want)
 		}
+	}
+}
+
+func TestPlan_CloseReleasesTheScanRoot(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/x\n\ngo 1.21\n")
+
+	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if plan.Close == nil {
+		t.Fatal("Plan.Close is nil; the runner must be able to release the scan root's directory handle")
+	}
+	scanFS := plan.Config.ScanRoots[0].FS
+	if _, err := fs.ReadFile(scanFS, "go.mod"); err != nil {
+		t.Fatalf("read before Close: %v", err)
+	}
+	if err := plan.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := fs.ReadFile(scanFS, "go.mod"); err == nil {
+		t.Error("read after Close succeeded; Close must release the root handle")
 	}
 }

@@ -56,6 +56,14 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 	if err != nil {
 		return nil, fmt.Errorf("open scan root: %w", err)
 	}
+	// The plan owns the root handle from here: on success the runner releases
+	// it through Plan.Close; if planning fails, it is released here.
+	planned := false
+	defer func() {
+		if !planned {
+			_ = rootFS.Close()
+		}
+	}()
 
 	var pluginNames []string
 	var component bom.ComponentInfo
@@ -164,8 +172,11 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		DirsToSkip:   pseudoFSDirs(abs),
 	}
 
+	planned = true
 	return &mode.Plan{
 		Config: cfg,
+		// Releases the scan root's directory handle once scan and encode are done.
+		Close: rootFS.Close,
 		// An OS scan analyses built artifacts (installed packages, binaries),
 		// so its generation context is post-build.
 		Lifecycle: bom.LifecyclePostBuild,

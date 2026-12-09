@@ -42,8 +42,7 @@ type RootFS struct {
 // are evaluated once, so the os.Root handle, the metadata lookups and Dir()
 // (which modes pass to scalibr as ScanRoot.Path) all name one directory even
 // when dir is itself a link. The returned RootFS holds an open directory
-// handle until Close, or until the garbage collector finalizes it once it is
-// unreachable; modes hand it to a one-shot scan and never close it themselves.
+// handle until Close; modes release it through mode.Plan.Close.
 func OpenRoot(dir string) (*RootFS, error) {
 	canon, err := filepath.EvalSymlinks(dir)
 	if err != nil {
