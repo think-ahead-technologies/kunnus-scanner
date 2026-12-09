@@ -71,11 +71,24 @@ binary)
 	# The binaries link 140+ modules; a handful means the extractor failed.
 	[ "$count" -ge 50 ] || error "only ${count} components; expected the linked module list"
 	if [ -n "$binary" ]; then
-		missing=$(comm -23 \
-			<(go version -m "$binary" | awk '$1 == "dep" || $1 == "=>" { print $2 }' | LC_ALL=C sort -u) \
-			<(jq -r '.components[]? | .name' "$sbom" | LC_ALL=C sort -u))
-		if [ -n "$missing" ]; then
-			error "modules linked into ${binary} but missing from the SBOM: $(echo "$missing" | tr '\n' ' ')"
+		# Run go version -m into a variable first: inside <(...) set -e cannot
+		# see it fail, and an empty list would pass the comparison silently.
+		if ! build_info=$(go version -m "$binary"); then
+			error "go version -m ${binary} failed; cannot compare the linked modules"
+		elif [ -z "$build_info" ]; then
+			error "go version -m ${binary} reported no build info; cannot compare the linked modules"
+		else
+			# A dep line followed by "=>" is a replaced module: the binary
+			# links the replacement path, so only the "=>" path counts.
+			missing=$(comm -23 \
+				<(printf '%s\n' "$build_info" | awk '
+					$1 == "dep" { dep = $2; next }
+					$1 == "=>"  { print $2; dep = ""; next }
+					dep != ""   { print dep; dep = "" }' | LC_ALL=C sort -u) \
+				<(jq -r '.components[]? | .name' "$sbom" | LC_ALL=C sort -u))
+			if [ -n "$missing" ]; then
+				error "modules linked into ${binary} but missing from the SBOM: $(echo "$missing" | tr '\n' ' ')"
+			fi
 		fi
 	fi
 	;;
