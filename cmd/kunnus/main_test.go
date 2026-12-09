@@ -1035,7 +1035,9 @@ func copyTree(t *testing.T, src, dst string) {
 
 func TestCLI_Upload_RoundTrip(t *testing.T) {
 	// The binary inherits this env; it must report itself as a GitHub Action.
+	// An exported KUNNUS_UPLOAD_SOURCE would override detection, so clear it.
 	t.Setenv("GITHUB_ACTIONS", "true")
+	t.Setenv("KUNNUS_UPLOAD_SOURCE", "")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer e2e-key" {
 			t.Errorf("Authorization = %q", got)
