@@ -47,7 +47,11 @@ verify() {
 	if [ "$missing" -ne 0 ]; then
 		exit 1
 	fi
-	echo "every linked module of $# binaries is covered by ${dir}"
+	if [ "$#" -eq 1 ]; then
+		echo "every module linked into $1 is covered by ${dir}"
+	else
+		echo "every module linked into all $# binaries is covered by ${dir}"
+	fi
 }
 
 collect() {

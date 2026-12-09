@@ -114,12 +114,19 @@ jobs:
           fi
           cat "${RUNNER_TEMP}/binaries.tsv"
       - name: Check third-party licences
-        # The goreleaser before-hook collected _build/THIRD_PARTY_LICENSES
-        # from the build graph; every module a shipped binary actually records
-        # must be in it.
+        # The goreleaser before-hook collected _build/THIRD_PARTY_LICENSES from
+        # the build graph (go list -deps over all platforms) — a superset of
+        # what any one binary links. Here we verify the shipped artifacts
+        # themselves: for each binary in binaries.tsv (column 3 is the binary
+        # path), every module `go version -m` records as linked must have an
+        # entry in the collected set. Checking the real binaries, not the
+        # build plan, is what makes this a release gate rather than a restatement
+        # of the hook.
         run: |
           set -euo pipefail
-          cut -f3 "${RUNNER_TEMP}/binaries.tsv" | xargs ./scripts/third-party-licenses.sh --verify _build/THIRD_PARTY_LICENSES
+          while IFS=$'\t' read -r goos goarch binpath archive; do
+            ./scripts/third-party-licenses.sh --verify _build/THIRD_PARTY_LICENSES "$binpath"
+          done < "${RUNNER_TEMP}/binaries.tsv"
       - name: Export the released source tree
         # git archive gives the scanner the tagged source alone — the working
         # tree also holds goreleaser's dist/, whose binaries and archives are
