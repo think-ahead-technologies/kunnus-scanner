@@ -121,11 +121,15 @@ Generate an SBOM for a container image, with per-layer attribution. Alias:
 | Flag | Default | Description |
 |---|---|---|
 | `--source` | `auto` | Where to get the image: `auto` \| `remote` (registry pull) \| `tarball` (docker-save/OCI archive) \| `docker` (local daemon) |
+| `--insecure-registry` | off | Allow a registry pull over plaintext http. Without it every registry — including `localhost`, loopback and private-network (RFC 1918) hosts, which the underlying library would otherwise contact over http — is reached over **https only** |
+| `--require-digest` | off | Refuse a registry reference that is not pinned by digest (`name@sha256:…`). A tag is mutable; a digest makes the pull verify that the manifest is exactly the one named. Tarball and docker sources are local and unaffected |
 
 ```shell
 kunnus sbom container alpine:3.20 -o alpine.cdx.json
 kunnus sbom container ./image.tar -o image.cdx.json
 kunnus sbom container myapp:dev --source docker
+kunnus sbom container ghcr.io/acme/app@sha256:<digest> --require-digest
+kunnus sbom container 10.0.0.5:5000/app:dev --insecure-registry   # plaintext registry, explicit opt-in
 ```
 
 **Temporary files.** Scanning an image unpacks its file contents into a single

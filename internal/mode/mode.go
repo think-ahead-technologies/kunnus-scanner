@@ -119,6 +119,17 @@ type Overrides struct {
 	// mode; ignored by the path-based modes.
 	Source string
 
+	// InsecureRegistry allows a registry pull over plaintext http. Off by
+	// default: every registry, including localhost and RFC 1918 hosts, is
+	// reached over https only. Used by container mode for remote references.
+	InsecureRegistry bool
+
+	// RequireDigest rejects a registry reference that is not pinned by digest
+	// (name@sha256:…), so a mutable tag cannot change what gets scanned. Used
+	// by container mode for remote references; tarball and docker sources are
+	// local and unaffected.
+	RequireDigest bool
+
 	// EnablePlugins adds the named scalibr plugins to the selection.
 	EnablePlugins []string
 

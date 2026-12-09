@@ -1,15 +1,25 @@
-// ABOUTME: Binary e2e for container mode's temp files: the unpacked image blob in $TMPDIR is
-// ABOUTME: removed by kunnus itself on success and on failure, never by scalibr's GC fallback.
+// ABOUTME: Binary e2e for container mode's operational guarantees: deterministic
+// ABOUTME: image-blob cleanup and https-only registry pulls.
 package main_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/registry"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
 // runKunnusEnv is runKunnus with extra environment variables (KEY=VALUE).
@@ -85,5 +95,123 @@ func TestCLI_SBOM_Container_RemovesImageBlob(t *testing.T) {
 				t.Errorf("image blob was removed by scalibr's GC fallback, not by kunnus:\n%s", stderr)
 			}
 		})
+	}
+}
+
+// TestCLI_SBOM_Container_RegistryTransport guards the registry transport
+// policy through the real binary: a registry on a loopback address speaking
+// plain http is refused by default (go-containerregistry alone would use
+// cleartext for it), accepted with --insecure-registry, and --require-digest
+// refuses a mutable tag while accepting a digest reference.
+func TestCLI_SBOM_Container_RegistryTransport(t *testing.T) {
+	srv := httptest.NewServer(registry.New(registry.Logger(log.New(io.Discard, "", 0))))
+	t.Cleanup(srv.Close)
+	host := strings.TrimPrefix(srv.URL, "http://")
+
+	img, err := mutate.AppendLayers(empty.Image, layerFromFiles(t, map[string]string{
+		"etc/os-release":       "ID=alpine\nVERSION_ID=3.18.4\n",
+		"lib/apk/db/installed": "P:musl\nV:1.2.4-r2\nA:x86_64\no:musl\n",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagRef := host + "/kunnus/fixture:v1"
+	ref, err := name.ParseReference(tagRef, name.Insecure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ref, img); err != nil {
+		t.Fatalf("push fixture: %v", err)
+	}
+	digest, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digestRef := host + "/kunnus/fixture@" + digest.String()
+
+	scan := func(t *testing.T, flags ...string) (string, string, error) {
+		t.Helper()
+		outPath := filepath.Join(t.TempDir(), "sbom.json")
+		args := append([]string{"sbom", "container", "--source", "remote", "--output", outPath}, flags...)
+		_, stderr, err := runKunnusEnv(t, tempDirEnv(t.TempDir()), args...)
+		return outPath, stderr, err
+	}
+
+	t.Run("plaintext refused by default", func(t *testing.T) {
+		_, stderr, err := scan(t, tagRef)
+		if err == nil {
+			t.Fatal("pull from a plaintext registry succeeded without --insecure-registry")
+		}
+		if !strings.Contains(stderr, "--insecure-registry") {
+			t.Errorf("error should point at --insecure-registry:\n%s", stderr)
+		}
+	})
+	t.Run("insecure-registry opt-in", func(t *testing.T) {
+		outPath, stderr, err := scan(t, "--insecure-registry", tagRef)
+		if err != nil {
+			t.Fatalf("pull with --insecure-registry: %v\n%s", err, stderr)
+		}
+		assertFixtureSBOM(t, outPath)
+	})
+	t.Run("require-digest refuses a tag", func(t *testing.T) {
+		_, stderr, err := scan(t, "--insecure-registry", "--require-digest", tagRef)
+		if err == nil || !strings.Contains(stderr, "--require-digest") {
+			t.Fatalf("want a --require-digest refusal, got err=%v\n%s", err, stderr)
+		}
+	})
+	t.Run("require-digest accepts a digest", func(t *testing.T) {
+		outPath, stderr, err := scan(t, "--insecure-registry", "--require-digest", digestRef)
+		if err != nil {
+			t.Fatalf("digest reference with --require-digest: %v\n%s", err, stderr)
+		}
+		assertFixtureSBOM(t, outPath)
+	})
+}
+
+// assertFixtureSBOM checks the SBOM the registry-transport fixture must
+// produce: the apk package from the fixture layer's installed database, with
+// its CPE and its layer attribution — the same assertions the tarball-based
+// container e2e tests make, so a remote-path regression that writes an empty
+// or incomplete SBOM cannot pass on exit status alone.
+func assertFixtureSBOM(t *testing.T, outPath string) {
+	t.Helper()
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read sbom: %v", err)
+	}
+	var doc struct {
+		Components []struct {
+			PURL       string `json:"purl"`
+			CPE        string `json:"cpe"`
+			Properties []struct {
+				Name  string `json:"name"`
+				Value string `json:"value"`
+			} `json:"properties"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("sbom is not valid JSON: %v", err)
+	}
+	found := false
+	for _, c := range doc.Components {
+		if !strings.Contains(c.PURL, "pkg:apk/alpine/musl@1.2.4-r2") {
+			continue
+		}
+		found = true
+		if !strings.Contains(c.CPE, "musl") {
+			t.Errorf("musl component cpe = %q, want one naming musl", c.CPE)
+		}
+		idx := ""
+		for _, p := range c.Properties {
+			if p.Name == "kunnus:layer:index" {
+				idx = p.Value
+			}
+		}
+		if idx != "0" {
+			t.Errorf("musl kunnus:layer:index = %q, want %q", idx, "0")
+		}
+	}
+	if !found {
+		t.Error("component pkg:apk/alpine/musl@1.2.4-r2 missing from the pulled image's SBOM")
 	}
 }
