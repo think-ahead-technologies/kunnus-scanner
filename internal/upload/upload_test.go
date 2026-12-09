@@ -1,5 +1,5 @@
 // ABOUTME: Tests for upload.Do against a local httptest.Server. Real HTTP, no mocks.
-// ABOUTME: Verifies bearer auth, multipart structure, component_id field, and error paths.
+// ABOUTME: Verifies bearer auth, the multipart fields the platform reads, and error paths.
 package upload
 
 import (
@@ -29,8 +29,10 @@ type capturedRequest struct {
 	auth        string
 	contentType string
 	componentID string
+	productID   string
+	version     string
+	source      string
 	sboms       []byte
-	sizeField   string
 }
 
 func newCaptureServer(t *testing.T, respondStatus int, respondBody string) (*httptest.Server, *capturedRequest) {
@@ -43,12 +45,14 @@ func newCaptureServer(t *testing.T, respondStatus int, respondBody string) (*htt
 		if err := r.ParseMultipartForm(10 << 20); err != nil {
 			t.Errorf("ParseMultipartForm: %v", err)
 		}
-		cap.componentID = r.FormValue("component_id")
-		cap.sizeField = r.FormValue("size")
+		cap.componentID = r.FormValue("componentId")
+		cap.productID = r.FormValue("productId")
+		cap.version = r.FormValue("version")
+		cap.source = r.FormValue("source")
 
-		f, _, err := r.FormFile("sbom")
+		f, _, err := r.FormFile("file")
 		if err != nil {
-			t.Errorf("FormFile sbom: %v", err)
+			t.Errorf("FormFile file: %v", err)
 		} else {
 			defer func() { _ = f.Close() }()
 			b, _ := io.ReadAll(f)
@@ -72,6 +76,9 @@ func TestDo_HappyPath(t *testing.T) {
 		URL:         srv.URL,
 		APIKey:      "secret-key",
 		ComponentID: "comp-42",
+		ProductID:   "prod-7",
+		Version:     "v1.4.0",
+		Source:      "github_action",
 		File:        sbomFile,
 	})
 	if err != nil {
@@ -87,13 +94,19 @@ func TestDo_HappyPath(t *testing.T) {
 		t.Errorf("Content-Type = %q, want multipart prefix", cap.contentType)
 	}
 	if cap.componentID != "comp-42" {
-		t.Errorf("component_id = %q, want comp-42", cap.componentID)
+		t.Errorf("componentId = %q, want comp-42", cap.componentID)
+	}
+	if cap.productID != "prod-7" {
+		t.Errorf("productId = %q, want prod-7", cap.productID)
+	}
+	if cap.version != "v1.4.0" {
+		t.Errorf("version = %q, want v1.4.0", cap.version)
+	}
+	if cap.source != "github_action" {
+		t.Errorf("source = %q, want github_action", cap.source)
 	}
 	if !bytes.Equal(cap.sboms, []byte(sbomContent)) {
 		t.Errorf("sbom file body = %q, want %q", cap.sboms, sbomContent)
-	}
-	if cap.sizeField == "" {
-		t.Error("size field missing")
 	}
 }
 
@@ -102,22 +115,27 @@ func TestDo_WithoutComponentID(t *testing.T) {
 	sbomFile := writeSBOM(t, "{}")
 
 	if _, err := Do(context.Background(), Options{
-		URL:    srv.URL,
-		APIKey: "k",
-		File:   sbomFile,
+		URL:     srv.URL,
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    sbomFile,
 	}); err != nil {
 		t.Fatalf("Do: %v", err)
 	}
 	if cap.componentID != "" {
-		t.Errorf("component_id = %q, want empty when not provided", cap.componentID)
+		t.Errorf("componentId = %q, want empty when not provided", cap.componentID)
+	}
+	if cap.productID != "" || cap.source != "" {
+		t.Errorf("productId/source = %q/%q, want both empty when not provided", cap.productID, cap.source)
 	}
 }
 
 func TestDo_MissingFileErrors(t *testing.T) {
 	_, err := Do(context.Background(), Options{
-		URL:    "http://example.invalid",
-		APIKey: "k",
-		File:   "",
+		URL:     "http://example.invalid",
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    "",
 	})
 	if err == nil {
 		t.Fatal("want error for missing file")
@@ -138,9 +156,10 @@ func TestDo_MissingAPIKeyErrors(t *testing.T) {
 func TestDo_ServerError(t *testing.T) {
 	srv, _ := newCaptureServer(t, http.StatusInternalServerError, `{"error":"boom"}`)
 	body, err := Do(context.Background(), Options{
-		URL:    srv.URL,
-		APIKey: "k",
-		File:   writeSBOM(t, "{}"),
+		URL:     srv.URL,
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    writeSBOM(t, "{}"),
 	})
 	if err == nil {
 		t.Fatal("want error for 500 response")
@@ -152,9 +171,10 @@ func TestDo_ServerError(t *testing.T) {
 
 func TestDo_NonexistentFile(t *testing.T) {
 	_, err := Do(context.Background(), Options{
-		URL:    "http://example.invalid",
-		APIKey: "k",
-		File:   filepath.Join(t.TempDir(), "does-not-exist.json"),
+		URL:     "http://example.invalid",
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    filepath.Join(t.TempDir(), "does-not-exist.json"),
 	})
 	if err == nil {
 		t.Fatal("want error for nonexistent file")
@@ -170,9 +190,10 @@ func TestDo_ErrorMessageDoesNotEmbedResponseBody(t *testing.T) {
 	srv, _ := newCaptureServer(t, http.StatusUnauthorized, `{"echo":"`+secret+`"}`)
 
 	body, err := Do(context.Background(), Options{
-		URL:    srv.URL,
-		APIKey: "k",
-		File:   writeSBOM(t, "{}"),
+		URL:     srv.URL,
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    writeSBOM(t, "{}"),
 	})
 	if err == nil {
 		t.Fatal("want error for 401 response")
@@ -196,9 +217,10 @@ func TestDo_LimitsResponseBodySize(t *testing.T) {
 	defer srv.Close()
 
 	body, err := Do(context.Background(), Options{
-		URL:    srv.URL,
-		APIKey: "k",
-		File:   writeSBOM(t, "{}"),
+		URL:     srv.URL,
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    writeSBOM(t, "{}"),
 	})
 	if err != nil {
 		t.Fatalf("Do: %v", err)
@@ -234,9 +256,10 @@ func TestDo_RespectsContextDeadline(t *testing.T) {
 
 	start := time.Now()
 	_, err := Do(ctx, Options{
-		URL:    srv.URL,
-		APIKey: "k",
-		File:   writeSBOM(t, "{}"),
+		URL:     srv.URL,
+		APIKey:  "k",
+		Version: "1.0.0",
+		File:    writeSBOM(t, "{}"),
 	})
 	if err == nil {
 		t.Fatal("want context-deadline error")
@@ -249,5 +272,21 @@ func TestDo_RespectsContextDeadline(t *testing.T) {
 	// when the full suite runs many CPU-heavy packages in parallel.
 	if elapsed := time.Since(start); elapsed >= serverBackstop/2 {
 		t.Errorf("Do took %v; the 50ms ctx deadline should have cut it off well before the %v server backstop", elapsed, serverBackstop)
+	}
+}
+
+func TestDo_MissingVersionErrors(t *testing.T) {
+	// The platform rejects an upload without a version; fail before the
+	// network round-trip so CI logs name the missing flag, not a 400.
+	_, err := Do(context.Background(), Options{
+		URL:    "http://example.invalid",
+		APIKey: "k",
+		File:   writeSBOM(t, "{}"),
+	})
+	if err == nil {
+		t.Fatal("want error for missing version")
+	}
+	if !strings.Contains(err.Error(), "version") {
+		t.Errorf("error should name the missing version, got %q", err)
 	}
 }

@@ -150,11 +150,19 @@ stdout.
 | Flag | Env var | Default | Description |
 |---|---|---|---|
 | `--api-key` (required) | `KUNNUS_API_KEY` | | API key for the kunnus platform |
+| `--sbom-version` (required) | `KUNNUS_SBOM_VERSION` | | Version the SBOM describes, e.g. the release tag |
 | `--component-id` | `KUNNUS_COMPONENT_ID` | | Associate the SBOM with this platform component |
+| `--product-id` | `KUNNUS_PRODUCT_ID` | | Associate the SBOM with this platform product |
+| `--source` | `KUNNUS_UPLOAD_SOURCE` | detected | Where the upload comes from: `api`, `github_action`, `gitlab_ci`, `jenkins`, `other_ci`. Detected from `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL` or `CI`; `api` outside CI |
 | `--url` | `KUNNUS_UPLOAD_URL` | `https://app.kunnus.tech/api/sboms/upload` | Upload endpoint |
 
+With neither `--component-id` nor `--product-id` the SBOM is stored on its own.
+Uploading the same SBOM again is not an error: the platform recognises it and
+returns the existing record.
+
 ```shell
-kunnus upload sbom.cdx.json --api-key "$KUNNUS_API_KEY" --component-id "$KUNNUS_COMPONENT_ID"
+kunnus upload sbom.cdx.json --api-key "$KUNNUS_API_KEY" \
+  --sbom-version v1.4.0 --component-id "$KUNNUS_COMPONENT_ID"
 ```
 
 On upload errors the response body is logged at `info` level rather than

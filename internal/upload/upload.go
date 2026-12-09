@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 )
 
 // DefaultURL is the production upload endpoint. Override via the upload command flag/env.
@@ -27,11 +26,20 @@ const MaxResponseBytes int64 = 1 << 20 // 1 MiB
 
 // Options bundles everything an upload needs. All fields except File are user-supplied.
 type Options struct {
-	URL         string
-	APIKey      string
+	URL    string
+	APIKey string
+	// Version is the product or component version the SBOM describes, e.g. a
+	// release tag. The platform requires it.
+	Version string
+	// ComponentID and ProductID attach the SBOM to a platform component or
+	// product. Both optional; with neither the SBOM is stored on its own.
 	ComponentID string
-	File        string
-	Client      *http.Client
+	ProductID   string
+	// Source tells the platform where the upload came from (api,
+	// github_action, gitlab_ci, jenkins, other_ci). Optional.
+	Source string
+	File   string
+	Client *http.Client
 }
 
 // Do uploads opts.File to opts.URL and returns the server response body on success.
@@ -41,6 +49,9 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 	}
 	if opts.APIKey == "" {
 		return nil, errors.New("api key is required")
+	}
+	if opts.Version == "" {
+		return nil, errors.New("sbom version is required")
 	}
 	if opts.URL == "" {
 		opts.URL = DefaultURL
@@ -59,24 +70,27 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 	}
 	defer func() { _ = f.Close() }()
 
-	stat, err := f.Stat()
-	if err != nil {
-		return nil, fmt.Errorf("stat sbom: %w", err)
-	}
-
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 
-	if opts.ComponentID != "" {
-		if err := writer.WriteField("component_id", opts.ComponentID); err != nil {
-			return nil, fmt.Errorf("write component_id: %w", err)
+	// Field names are the platform's (POST /api/sboms/upload); empty optional
+	// fields are left out rather than sent blank.
+	fields := []struct{ name, value string }{
+		{"version", opts.Version},
+		{"componentId", opts.ComponentID},
+		{"productId", opts.ProductID},
+		{"source", opts.Source},
+	}
+	for _, fld := range fields {
+		if fld.value == "" {
+			continue
+		}
+		if err := writer.WriteField(fld.name, fld.value); err != nil {
+			return nil, fmt.Errorf("write %s: %w", fld.name, err)
 		}
 	}
-	if err := writer.WriteField("size", strconv.FormatInt(stat.Size(), 10)); err != nil {
-		return nil, fmt.Errorf("write size: %w", err)
-	}
 
-	part, err := writer.CreateFormFile("sbom", filepath.Base(opts.File))
+	part, err := writer.CreateFormFile("file", filepath.Base(opts.File))
 	if err != nil {
 		return nil, fmt.Errorf("create form file: %w", err)
 	}

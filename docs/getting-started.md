@@ -188,11 +188,14 @@ Continuous CRA compliance — vulnerability monitoring, notifications,
 documentation — happens on the [kunnus platform](https://kunnus.tech):
 
 ```shell
-kunnus upload sbom.cdx.json --api-key $KUNNUS_API_KEY --component-id $KUNNUS_COMPONENT_ID
+kunnus upload sbom.cdx.json --api-key "$KUNNUS_API_KEY" \
+  --sbom-version v1.4.0 --component-id "$KUNNUS_COMPONENT_ID"
 ```
 
-All flags are also readable from env vars (`KUNNUS_API_KEY`,
-`KUNNUS_COMPONENT_ID`, `KUNNUS_UPLOAD_URL`), which is the natural fit for CI.
+`--sbom-version` names the version of your product or component the SBOM
+describes; in CI that is usually the release tag. All flags are also readable
+from env vars (`KUNNUS_API_KEY`, `KUNNUS_SBOM_VERSION`, `KUNNUS_COMPONENT_ID`,
+`KUNNUS_PRODUCT_ID`, `KUNNUS_UPLOAD_URL`), which is the natural fit for CI.
 
 ## Automate it in CI
 
@@ -207,7 +210,7 @@ All flags are also readable from env vars (`KUNNUS_API_KEY`,
     # Records your organization as the SBOM author (CISA minimum element).
     KUNNUS_AUTHOR: ${{ vars.KUNNUS_AUTHOR }}
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src \
       -e KUNNUS_COMPONENT_ID -e KUNNUS_COMPONENT_VERSION -e KUNNUS_AUTHOR \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       sbom repo /src --output /src/sbom.cdx.json
@@ -216,15 +219,18 @@ All flags are also readable from env vars (`KUNNUS_API_KEY`,
   env:
     KUNNUS_API_KEY: ${{ secrets.KUNNUS_API_KEY }}
     KUNNUS_COMPONENT_ID: ${{ vars.KUNNUS_COMPONENT_ID }}
+    KUNNUS_SBOM_VERSION: ${{ github.ref_name }}
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
-      -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src \
+      -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID -e KUNNUS_SBOM_VERSION \
+      -e GITHUB_ACTIONS \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       upload /src/sbom.cdx.json
 ```
 
-Every release now ships with a current SBOM, and the platform flags new CVEs
-in your dependencies as they appear.
+Run it on `release: published` (or a tag push) so `github.ref_name` is the
+release tag. Every release now ships with a current SBOM, and the platform
+flags new CVEs in your dependencies as they appear.
 
 **When the scan exits 1.** Exit 1 means either an error (no SBOM written) or a
 degraded scan: the SBOM was written, but some plugins failed, so it may be

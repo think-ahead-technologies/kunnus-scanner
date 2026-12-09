@@ -1034,6 +1034,8 @@ func copyTree(t *testing.T, src, dst string) {
 }
 
 func TestCLI_Upload_RoundTrip(t *testing.T) {
+	// The binary inherits this env; it must report itself as a GitHub Action.
+	t.Setenv("GITHUB_ACTIONS", "true")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer e2e-key" {
 			t.Errorf("Authorization = %q", got)
@@ -1041,12 +1043,21 @@ func TestCLI_Upload_RoundTrip(t *testing.T) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil {
 			t.Errorf("ParseMultipartForm: %v", err)
 		}
-		f, _, ferr := r.FormFile("sbom")
+		f, _, ferr := r.FormFile("file")
 		if ferr != nil {
 			t.Errorf("FormFile: %v", ferr)
 		} else {
 			defer func() { _ = f.Close() }()
 			_, _ = io.Copy(io.Discard, f)
+		}
+		if got := r.FormValue("version"); got != "v2.3.0" {
+			t.Errorf("version = %q, want v2.3.0", got)
+		}
+		if got := r.FormValue("componentId"); got != "e2e-comp" {
+			t.Errorf("componentId = %q, want e2e-comp", got)
+		}
+		if got := r.FormValue("source"); got != "github_action" {
+			t.Errorf("source = %q, want github_action (from GITHUB_ACTIONS)", got)
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":true}`))
@@ -1060,6 +1071,7 @@ func TestCLI_Upload_RoundTrip(t *testing.T) {
 		"upload",
 		"--url", srv.URL,
 		"--api-key", "e2e-key",
+		"--sbom-version", "v2.3.0",
 		"--component-id", "e2e-comp",
 		sbom,
 	)
@@ -1091,6 +1103,7 @@ func TestCLI_Upload_ServerErrorDoesNotLeakBodyByDefault(t *testing.T) {
 		"upload",
 		"--url", srv.URL,
 		"--api-key", "k",
+		"--sbom-version", "1.0.0",
 		sbom,
 	)
 	if err == nil {
@@ -1124,6 +1137,7 @@ func TestCLI_Upload_ServerErrorShowsBodyAtInfoVerbosity(t *testing.T) {
 		"upload",
 		"--url", srv.URL,
 		"--api-key", "k",
+		"--sbom-version", "1.0.0",
 		sbom,
 	)
 	if err == nil {
