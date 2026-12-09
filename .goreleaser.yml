@@ -19,6 +19,14 @@ builds:
   - main: ./cmd/kunnus/
     id: kunnus
     binary: kunnus
+    hooks:
+      post:
+        # Release gate, per build target: every module the just-built binary
+        # records (go version -m) must have a licence entry collected by the
+        # before-hook above. Runs after the build but before archives, images
+        # and registry pushes, so a failure stops the release before any tag
+        # is published.
+        - ./scripts/third-party-licenses.sh --verify _build/THIRD_PARTY_LICENSES "{{ .Path }}"
     env:
       # goreleaser does not work with CGO, it could also complicate
       # usage by users in CI/CD systems like Terraform Cloud where

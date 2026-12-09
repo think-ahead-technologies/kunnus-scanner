@@ -8,6 +8,11 @@ builds:
   - main: ./cmd/kunnus/
     id: kunnus
     binary: kunnus
+    hooks:
+      post:
+        # Same release gate as .goreleaser.yml: verify the just-built binary
+        # against _build/THIRD_PARTY_LICENSES before anything is published.
+        - ./scripts/third-party-licenses.sh --verify _build/THIRD_PARTY_LICENSES "{{ .Path }}"
     env:
       - CGO_ENABLED=0
       - GO111MODULE=on

@@ -28,8 +28,21 @@ usage() {
 verify() {
 	local dir="$1"
 	shift
-	local missing=0 bin
+	local missing=0 bin build_info
 	for bin in "$@"; do
+		# Capture the build info first: inside <(...) set -e cannot see a
+		# failed `go version -m`, and an empty result would pass the coverage
+		# check silently. Never report unchecked coverage as success.
+		if ! build_info="$(go version -m "$bin")"; then
+			echo "::error::${bin}: go version -m failed; licence coverage not checked" >&2
+			missing=1
+			continue
+		fi
+		if [ -z "$build_info" ]; then
+			echo "::error::${bin}: go version -m reported no build info; licence coverage not checked" >&2
+			missing=1
+			continue
+		fi
 		# `dep` lines name the required module; a following `=>` line names
 		# the replacement that was actually linked.
 		while read -r mod ver; do
@@ -37,7 +50,7 @@ verify() {
 				echo "::error::${bin}: ${mod}@${ver} is linked but has no entry in ${dir}" >&2
 				missing=1
 			fi
-		done < <(go version -m "$bin" | awk '
+		done < <(printf '%s\n' "$build_info" | awk '
 			$1 == "=>" { print $2, $3; pending = 0; next }
 			pending { print m, v; pending = 0 }
 			$1 == "dep" { m = $2; v = $3; pending = 1 }
