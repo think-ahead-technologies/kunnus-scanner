@@ -221,7 +221,7 @@ See [cli.md](cli.md#kunnus-upload-sbom-file) for the full reference.
     # Records your organization as the SBOM author (CISA minimum element).
     KUNNUS_AUTHOR: ${{ vars.KUNNUS_AUTHOR }}
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src \
       -e KUNNUS_COMPONENT_ID -e KUNNUS_COMPONENT_VERSION -e KUNNUS_AUTHOR \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       sbom repo /src --output /src/sbom.cdx.json
@@ -230,10 +230,10 @@ See [cli.md](cli.md#kunnus-upload-sbom-file) for the full reference.
   env:
     KUNNUS_API_KEY: ${{ secrets.KUNNUS_API_KEY }}
     KUNNUS_COMPONENT_ID: ${{ vars.KUNNUS_COMPONENT_ID }}
-    KUNNUS_UPLOAD_SOURCE: github_action
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
-      -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID -e KUNNUS_UPLOAD_SOURCE \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src \
+      -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID \
+      -e GITHUB_ACTIONS \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       upload /src/sbom.cdx.json
 ```

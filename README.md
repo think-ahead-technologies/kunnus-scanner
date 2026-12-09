@@ -53,7 +53,7 @@ Your IoT gateway firmware is built in a CI/CD pipeline with weekly releases and 
     # The release version lands in the SBOM; `kunnus upload` reads it from there.
     KUNNUS_COMPONENT_VERSION: ${{ github.ref_name }}
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src -e KUNNUS_COMPONENT_VERSION \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src -e KUNNUS_COMPONENT_VERSION \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       sbom repo /src --output /src/sbom.cdx.json
 
@@ -64,10 +64,10 @@ Your IoT gateway firmware is built in a CI/CD pipeline with weekly releases and 
     KUNNUS_API_KEY: ${{ secrets.KUNNUS_API_KEY }}
     # The platform component's UUID, from its page on app.kunnus.tech.
     KUNNUS_COMPONENT_ID: ${{ vars.KUNNUS_COMPONENT_ID }}
-    KUNNUS_UPLOAD_SOURCE: github_action
   run: |
-    docker run --rm -v ${{ github.workspace }}:/src \
-      -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID -e KUNNUS_UPLOAD_SOURCE \
+    docker run --rm -v "$GITHUB_WORKSPACE":/src \
+      -e KUNNUS_API_KEY -e KUNNUS_COMPONENT_ID \
+      -e GITHUB_ACTIONS \
       ghcr.io/think-ahead-technologies/kunnus-scanner:latest \
       upload /src/sbom.cdx.json
 ```

@@ -153,7 +153,7 @@ Upload a CycloneDX or SPDX JSON SBOM to the kunnus platform
 | `--component-id` | `KUNNUS_COMPONENT_ID` | | Platform component UUID to file the SBOM under. Mutually exclusive with `--product-id` |
 | `--product-id` | `KUNNUS_PRODUCT_ID` | | Platform product UUID to file the SBOM under. Mutually exclusive with `--component-id` |
 | `--component-version` | `KUNNUS_COMPONENT_VERSION` | from the SBOM | Version the SBOM describes. Defaults to CycloneDX `metadata.component.version`, or the version of the package an SPDX document `DESCRIBES` |
-| `--source` | `KUNNUS_UPLOAD_SOURCE` | `api` | How the SBOM reached the platform: `manual_upload` \| `api` \| `github_action` \| `gitlab_ci` \| `jenkins` \| `other_ci` |
+| `--source` | `KUNNUS_UPLOAD_SOURCE` | detected | How the SBOM reached the platform: `manual_upload` \| `api` \| `github_action` \| `gitlab_ci` \| `jenkins` \| `other_ci`. When unset, it is detected from the CI system: `GITHUB_ACTIONS=true` → `github_action`, `GITLAB_CI=true` → `gitlab_ci`, `JENKINS_URL` set → `jenkins`, `CI` set → `other_ci`, otherwise `api`. In a container, pass the variable through (`docker run -e GITHUB_ACTIONS …`) |
 | `--url` | `KUNNUS_UPLOAD_URL` | `https://app.kunnus.tech/api/sboms/upload` | Upload endpoint |
 
 ```shell
@@ -175,7 +175,8 @@ without contacting the platform.
 **What is transmitted.** Exactly one `multipart/form-data` request with the
 SBOM file (field `file`, original file name), `version`, `source`, and
 `componentId` or `productId` if given — plus the `Authorization: Bearer` header.
-Nothing about the host, user or environment is added.
+Nothing about the host, user or environment is added: source detection reads
+the CI variables above, but only the resulting label is sent.
 
 **Exit codes.**
 

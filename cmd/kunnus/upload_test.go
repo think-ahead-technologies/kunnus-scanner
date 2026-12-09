@@ -19,10 +19,12 @@ import (
 const e2eComponentID = "3f2b8c1e-5d4a-4f6b-9c0e-1a2b3c4d5e6f"
 
 // clearedUploadEnv empties the upload variables first so a developer's shell
-// cannot leak into a test.
+// cannot leak into a test, and the CI markers so the detected upload source
+// is the same on a laptop and on a CI runner.
 var clearedUploadEnv = []string{
 	"KUNNUS_API_KEY=", "KUNNUS_UPLOAD_URL=", "KUNNUS_COMPONENT_ID=", "KUNNUS_PRODUCT_ID=",
 	"KUNNUS_COMPONENT_VERSION=", "KUNNUS_UPLOAD_SOURCE=", "KUNNUS_UPLOAD_TIMEOUT=",
+	"GITHUB_ACTIONS=", "GITLAB_CI=", "JENKINS_URL=", "CI=",
 }
 
 // runUploadEnv runs the binary with the upload variables cleared plus extra
@@ -90,7 +92,8 @@ func generateSBOM(t *testing.T, extra ...string) string {
 // TestCLI_Upload_ReleasePipelineInvocation drives exactly what the release
 // workflow does: generate an SBOM with KUNNUS_COMPONENT_VERSION set, then
 // `upload --component-id <platform-uuid> <file>` with the key in the env and
-// no version flag. The version must come out of the SBOM.
+// no version flag. The version must come out of the SBOM, and the source is
+// detected from the GitHub Actions environment.
 func TestCLI_Upload_ReleasePipelineInvocation(t *testing.T) {
 	sbom := generateSBOM(t, "--component-id", "github.com/acme/widget", "--component-version", "v1.2.3")
 	want, err := os.ReadFile(sbom)
@@ -100,7 +103,7 @@ func TestCLI_Upload_ReleasePipelineInvocation(t *testing.T) {
 	srv, c := newUploadServer(t, http.StatusCreated, `{"isNew":true}`)
 
 	stdout, stderr, err := runUploadEnv(t,
-		[]string{"KUNNUS_API_KEY=e2e-key", "KUNNUS_UPLOAD_URL=" + srv.URL + "/api/sboms/upload"},
+		[]string{"KUNNUS_API_KEY=e2e-key", "KUNNUS_UPLOAD_URL=" + srv.URL + "/api/sboms/upload", "GITHUB_ACTIONS=true"},
 		"upload", "--component-id", e2eComponentID, sbom,
 	)
 	if err != nil {
@@ -118,7 +121,7 @@ func TestCLI_Upload_ReleasePipelineInvocation(t *testing.T) {
 		"file":        string(want),
 		"version":     "v1.2.3",
 		"componentId": e2eComponentID,
-		"source":      "api",
+		"source":      "github_action",
 	}
 	if len(c.fields) != len(wantFields) {
 		names := make([]string, 0, len(c.fields))
