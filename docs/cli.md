@@ -113,10 +113,42 @@ kunnus sbom os -o machine.cdx.json
 kunnus sbom os /mnt/firmware --target-os linux -o firmware.cdx.json
 ```
 
+**What an OS scan covers.** Two extractor sets run together:
+
+- the OS package databases for the target OS (dpkg, apk, rpm, … on Linux —
+  narrowed to the distro detected at the root; chocolatey, winget and the
+  registry/DISM packages on Windows; Homebrew, MacPorts and app bundles on
+  macOS), plus the binary classifier for well-known non-packaged ELF binaries;
+- the **installed-language extractors** — the same set `sbom container` runs:
+  Go binaries (`go/binary`, from embedded build info), Rust binaries built with
+  `cargo auditable` (`rust/cargoauditable`), Java archives (`java/archive`),
+  Python dist-info/egg-info (`python/wheelegg`), installed npm packages
+  (`javascript/packagejson`), Ruby gemspecs (`ruby/gemspec`) and, on Windows
+  targets, .NET assemblies (`dotnet/pe`). Software installed outside the
+  package manager (`/usr/local/bin`, `/opt`, vendor directories) therefore
+  appears in the SBOM. Drop any of them with `--disable`, e.g.
+  `--disable go/binary`. A component can then appear both as an OS package and
+  as a language package (e.g. `python3-requests` as `pkg:deb/...` and as
+  `pkg:pypi/requests` from `dist-packages`); both are listed — only
+  `pkg:generic` twins of OS-managed binaries are suppressed.
+
+When the scan root is the live filesystem root (`/`), the kernel
+pseudo-filesystems `/proc`, `/sys` and `/dev` are not walked. An extracted
+firmware or chroot root is walked in full. A host mounted into a container
+(`docker run -v /:/host … sbom os /host`) is not the live root, so its
+`/host/proc`, `/host/sys` and `/host/dev` are walked like any other
+directory — scan `/` directly, or expect a slower walk over the host's live
+pseudo-filesystems.
+
 The root component of the SBOM is the operating system. On Linux it is named
 and versioned from the root's `etc/os-release` (`ID` and `VERSION_ID`, e.g.
 `debian` / `12.5`); a root without one (bare extracted firmware) falls back to
 the directory's name with no version.
+
+Reading every executable needs read permission: a non-root scan of `/` can
+report `go/binary` / `rust/cargoauditable` plugin failures (exit code 1, SBOM
+still written) for unreadable files such as setuid helpers. Run as root for a
+complete host SBOM, or accept the documented gap.
 
 ## `kunnus sbom container <image-ref | tarball-path>`
 

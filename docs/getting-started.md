@@ -101,10 +101,12 @@ kunnus sbom os /path/to/rootfs --target-os linux --output rootfs.cdx.json
 On Linux targets kunnus fingerprints the distro family (Debian, RHEL, SUSE,
 Alpine, Arch, Gentoo, Nix, …) and reads its package database; on Windows it
 reads the registry plus Chocolatey and winget state; on macOS it reads
-Homebrew, MacPorts, and installed `.app` bundles. It also surfaces
-non-packaged binaries — software compiled straight onto the image that no
-package manager knows about. The SBOM's root component is the OS itself,
-named and versioned from `etc/os-release` on Linux.
+Homebrew, MacPorts, and installed `.app` bundles. On every OS it also reads
+software installed outside the package manager from its own metadata — Go
+and Rust binaries, Java archives, Python, npm and Ruby packages, .NET
+assemblies on Windows — and surfaces non-packaged binaries, software compiled
+straight onto the image that no package manager knows about. The SBOM's root
+component is the OS itself, named and versioned from `etc/os-release` on Linux.
 
 #### Mounting a firmware image
 

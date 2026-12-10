@@ -1,5 +1,5 @@
 // ABOUTME: OS/firmware scan mode. Targets a filesystem root (live host or extracted firmware).
-// ABOUTME: Auto-detects host OS and Linux distro, picks the matching scalibr extractors.
+// ABOUTME: Auto-detects host OS and Linux distro, picks the OS extractors plus the installed-language ones.
 package os
 
 import (
@@ -16,9 +16,11 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/binclass"
 	"github.com/think-ahead/kunnus-scanner/internal/bom"
 	"github.com/think-ahead/kunnus-scanner/internal/detect"
+	"github.com/think-ahead/kunnus-scanner/internal/ecosystem"
 	"github.com/think-ahead/kunnus-scanner/internal/mode"
 	"github.com/think-ahead/kunnus-scanner/internal/osfamily"
 	"github.com/think-ahead/kunnus-scanner/internal/ownership"
+	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
 )
 
 // Mode implements mode.Mode for OS-package scans.
@@ -75,6 +77,21 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		return nil, fmt.Errorf("unsupported target OS %q", targetOS)
 	}
 
+	caps := capabilitiesFor(targetOS)
+
+	// Software installed outside the OS package manager — Go and Rust binaries,
+	// .NET assemblies, JARs, Python/npm/Ruby packages — is part of what a host
+	// or firmware root ships. The installed-state language extractors (the same
+	// set container mode runs) find it by its own embedded metadata; without
+	// them an OS SBOM silently lists only package-DB contents. Ones that cannot
+	// run on the target OS (dotnet/pe off Windows) are left out silently: that
+	// is expected, not a gap.
+	langNames, err := runnable(ecosystem.AllInstalledPlugins(), caps)
+	if err != nil {
+		return nil, err
+	}
+	pluginNames = pluginset.Union(pluginNames, langNames)
+
 	pluginNames = mode.ApplyOverrides(pluginNames, ov)
 	if len(pluginNames) == 0 {
 		return nil, errors.New("no extractors selected for OS scan")
@@ -85,7 +102,6 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		return nil, fmt.Errorf("load plugins %v: %w", pluginNames, err)
 	}
 
-	caps := capabilitiesFor(targetOS)
 	plugins = mode.AddOfflineLicenseEnrichers(plugins)
 	plugins, err = mode.AddOnlineLicenses(plugins, caps, ov)
 	if err != nil {
@@ -106,6 +122,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		}},
 		Plugins:      plugins,
 		Capabilities: caps,
+		DirsToSkip:   pseudoFSDirs(abs),
 	}
 
 	return &mode.Plan{
@@ -118,6 +135,38 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		// binary-classifier pkg:generic twins of packaged binaries by path.
 		OwnedFiles: ownership.Scan(scalibrfs.DirFS(abs)),
 	}, nil
+}
+
+// runnable returns the subset of names whose plugins can run under caps. The
+// test is plugin.FilterByCapabilities' without its per-plugin log line, so the
+// caller decides whether a drop is news. Plugins the user names via --enable
+// are added later and not filtered: they still fail loudly if they cannot run.
+func runnable(names []string, caps *plugin.Capabilities) (kept []string, err error) {
+	plugins, err := pl.FromNames(names, nil)
+	if err != nil {
+		return nil, fmt.Errorf("load plugins %v: %w", names, err)
+	}
+	for _, p := range plugins {
+		if plugin.ValidateRequirements(p, caps) == nil {
+			kept = append(kept, p.Name())
+		}
+	}
+	return kept, nil
+}
+
+// pseudoFSDirs lists the kernel pseudo-filesystems to leave out of the walk
+// when the scan root is the live Unix root: /proc, /sys and /dev hold no
+// installed software, and walking them is slow (one entry per process, thread
+// and device) and can block on device nodes. Any other root is scanned in
+// full — an extracted firmware or chroot root, and equally a Windows drive
+// root, where proc/, sys/ and dev/ are ordinary directories that may hold
+// installed software. scalibr wants these as absolute paths under the scan
+// root.
+func pseudoFSDirs(abs string) []string {
+	if abs != "/" {
+		return nil
+	}
+	return []string{"/proc", "/sys", "/dev"}
 }
 
 // linuxRootComponent names the SBOM's root operating-system component after
