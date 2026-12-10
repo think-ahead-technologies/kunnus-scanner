@@ -87,17 +87,51 @@ func Normalize(raw string) (Normalized, bool) {
 		if normalized, invalid := spdxexp.ValidateAndNormalizeLicensesWithOptions(
 			[]string{s}, spdxexp.ValidateLicensesOptions{},
 		); len(invalid) == 0 && len(normalized) > 0 {
-			// A compound expression (operators / parentheses) is preserved verbatim
-			// so AND/OR/WITH semantics survive; a single identifier uses the
-			// SPDX-canonical spelling the validator returned.
-			if isExpression(s) {
-				return Normalized{Value: s, Kind: KindExpression}, true
+			// The validator returns the SPDX-canonical spelling: ids and exceptions
+			// in their listed case, deprecated `+` forms resolved, whitespace and
+			// precedence-redundant parentheses dropped, operators and their
+			// precedence untouched. The kind is read from that canonical form, so
+			// a parenthesized single id ("(MIT)") is an id, not an expression.
+			canonical := normalized[0]
+			if isExpression(canonical) {
+				return Normalized{Value: canonical, Kind: KindExpression}, true
 			}
-			return Normalized{Value: normalized[0], Kind: KindID}, true
+			return Normalized{Value: canonical, Kind: KindID}, true
 		}
 	}
 
 	return Normalized{Value: licenseRef(s), Kind: KindCustomRef}, true
+}
+
+// Operator is an SPDX conjunction used to combine licences into one expression.
+type Operator string
+
+const (
+	// And states that every licence applies (e.g. one per file set).
+	And Operator = "AND"
+	// Or states a choice: the licensee may pick any one of them.
+	Or Operator = "OR"
+)
+
+// Combine joins normalized licences into one SPDX expression with op, in input
+// order. Compound parts are parenthesized so their own operators keep their
+// meaning regardless of op's precedence; single ids and LicenseRefs are bare
+// operands. One part is returned unchanged.
+func Combine(op Operator, parts []Normalized) Normalized {
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	vals := make([]string, len(parts))
+	for i, n := range parts {
+		// Canonical compound expressions always contain spaces around their
+		// operators; single ids never contain a space.
+		if strings.Contains(n.Value, " ") {
+			vals[i] = "(" + n.Value + ")"
+		} else {
+			vals[i] = n.Value
+		}
+	}
+	return Normalized{Value: strings.Join(vals, " "+string(op)+" "), Kind: KindExpression}
 }
 
 // balancedParenthesis reports whether every "(" in s is matched by a later ")".

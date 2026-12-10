@@ -11,6 +11,7 @@ import (
 	"net/textproto"
 	"strings"
 
+	"github.com/think-ahead/kunnus-scanner/internal/license"
 	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
@@ -67,6 +68,8 @@ func parseJavaArchiveLicense(r io.Reader) ([]string, error) {
 // licensesFromPom reads <project><licenses><license><name>/<url> from an embedded
 // pom.xml and maps each to SPDX where recognised. Licences inherited from a
 // parent pom are not present in the JAR and so cannot be recovered here.
+// Several licences are alternatives and come back as one OR expression (see
+// pomAlternatives).
 func licensesFromPom(f *zip.File) []string {
 	rc, err := f.Open()
 	if err != nil {
@@ -92,7 +95,33 @@ func licensesFromPom(f *zip.File) []string {
 			out = append(out, id)
 		}
 	}
-	return out
+	return pomAlternatives(out)
+}
+
+// pomAlternatives joins a POM's licences into one SPDX OR expression. Maven
+// defines multiple <licenses> entries as alternatives — "the user can select
+// any of them, not that they must accept all" — and that meaning would be lost
+// once the values leave this parser as separate strings. Each value is
+// normalized first, so an unmapped name becomes a LicenseRef operand rather
+// than turning the whole joined string into one opaque LicenseRef.
+func pomAlternatives(raws []string) []string {
+	if len(raws) < 2 {
+		return raws
+	}
+	seen := make(map[string]bool)
+	var parts []license.Normalized
+	for _, raw := range raws {
+		n, ok := license.Normalize(raw)
+		if !ok || seen[n.Value] {
+			continue
+		}
+		seen[n.Value] = true
+		parts = append(parts, n)
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	return []string{license.Combine(license.Or, parts).Value}
 }
 
 // bundleLicense reads the OSGi Bundle-License header from a MANIFEST.MF. The

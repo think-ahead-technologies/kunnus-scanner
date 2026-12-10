@@ -48,6 +48,29 @@ func TestParseJavaArchiveLicense_PomXML(t *testing.T) {
 	}
 }
 
+// Maven lists alternatives in <licenses>: "it is assumed that the user can
+// select any of them, not that they must accept all". So several POM licences
+// become one OR expression, never separate values a consumer would AND.
+func TestParseJavaArchiveLicense_PomAlternativesJoinWithOr(t *testing.T) {
+	jar := jarWith(t, map[string]string{
+		"META-INF/maven/com.example/lib/pom.xml": `<project xmlns="http://maven.apache.org/POM/4.0.0">
+			<licenses>
+				<license><name>Apache License, Version 2.0</name></license>
+				<license><name>GPL-2.0-only WITH Classpath-exception-2.0</name></license>
+				<license><name>Some Vendor EULA</name></license>
+			</licenses>
+		</project>`,
+	})
+	got, err := parseJavaArchiveLicense(jar)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	want := []string{"Apache-2.0 OR (GPL-2.0-only WITH Classpath-exception-2.0) OR LicenseRef-kunnus-Some-Vendor-EULA"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestParseJavaArchiveLicense_BundleLicenseFallback(t *testing.T) {
 	// No pom.xml; OSGi Bundle-License header in the manifest.
 	jar := jarWith(t, map[string]string{

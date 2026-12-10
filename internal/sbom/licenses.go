@@ -60,18 +60,49 @@ func inventoryLicenses(pkgs []*extractor.Package) []string {
 // licenseChoices normalizes and deduplicates raw license strings into CDX
 // license choices. Dedup is on the normalized value, so "MIT" and "mit" collapse
 // to one entry.
+//
+// CycloneDX admits either a list of license objects or exactly one expression,
+// never a mix: strict consumers (Dependency-Track) reject the whole SBOM
+// otherwise. So when an expression appears alongside any other licence, all of
+// them are folded into one expression joined with AND. AND is the conjunction a
+// list of licences states for a distributed package — a Debian copyright file
+// names a licence per file set, and all of them apply — while a dual-licence
+// choice survives intact inside its own parentheses (license.Combine). Sources
+// whose lists mean a choice (Maven POM <licenses>) join them with OR themselves
+// before they reach this stage.
 func licenseChoices(raws []string) cyclonedx.Licenses {
 	seen := make(map[string]bool)
-	var out cyclonedx.Licenses
+	var norms []license.Normalized
+	hasExpression := false
 	for _, raw := range raws {
 		n, ok := license.Normalize(raw)
 		if !ok || seen[n.Value] {
 			continue
 		}
 		seen[n.Value] = true
+		n = cdxEncodable(n)
+		norms = append(norms, n)
+		hasExpression = hasExpression || n.Kind == license.KindExpression
+	}
+	if hasExpression && len(norms) > 1 {
+		return cyclonedx.Licenses{licenseChoice(license.Combine(license.And, norms))}
+	}
+	var out cyclonedx.Licenses
+	for _, n := range norms {
 		out = append(out, licenseChoice(n))
 	}
 	return out
+}
+
+// cdxEncodable reclassifies an SPDX id that CycloneDX 1.6 does not list for
+// license.id — a LicenseRef or DocumentRef, a `+` form, an id newer than the
+// spec's copy of the SPDX list — as an expression: the expression field takes
+// any valid SPDX expression, a lone id included. Listed ids are unchanged.
+func cdxEncodable(n license.Normalized) license.Normalized {
+	if n.Kind == license.KindID && !cdxLicenseIDs()[n.Value] {
+		n.Kind = license.KindExpression
+	}
+	return n
 }
 
 // licenseChoice maps one normalized license to its CDX representation. A single
