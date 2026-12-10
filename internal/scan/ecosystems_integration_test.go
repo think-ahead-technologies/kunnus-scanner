@@ -88,8 +88,8 @@ func inventoryPkgs(res *scan.Result) map[string]bool {
 
 // canonicalPURL mirrors the encoder's purl normalization (internal/sbom): it
 // decodes the escaped namespace separator (%2F → "/") in the path and the
-// escaped Debian epoch (%3A → ":") in the version, so namespaced and epoch'd
-// packages compare equal to the SBOM output.
+// escaped Debian epoch (%3A → ":") in the version, and drops scalibr's
+// npm-only "source" qualifier, so packages compare equal to the SBOM output.
 func canonicalPURL(purl string) string {
 	tail := ""
 	if i := strings.IndexAny(purl, "?#"); i >= 0 {
@@ -103,7 +103,33 @@ func canonicalPURL(purl string) string {
 	path = strings.ReplaceAll(path, "%2f", "/")
 	version = strings.ReplaceAll(version, "%3A", ":")
 	version = strings.ReplaceAll(version, "%3a", ":")
+	if strings.HasPrefix(path, "pkg:npm/") {
+		tail = dropSourceQualifier(tail)
+	}
 	return path + version + tail
+}
+
+// dropSourceQualifier removes the scalibr-specific "source" qualifier from an
+// npm purl tail ("?k=v&...#subpath"), keeping other qualifiers and the subpath.
+func dropSourceQualifier(tail string) string {
+	i := strings.IndexByte(tail, '?')
+	if i < 0 {
+		return tail
+	}
+	quals, sub := tail[i+1:], ""
+	if j := strings.IndexByte(quals, '#'); j >= 0 {
+		quals, sub = quals[:j], quals[j:]
+	}
+	kept := make([]string, 0, strings.Count(quals, "&")+1)
+	for _, q := range strings.Split(quals, "&") {
+		if k, _, _ := strings.Cut(q, "="); k != "source" {
+			kept = append(kept, q)
+		}
+	}
+	if len(kept) == 0 {
+		return sub
+	}
+	return "?" + strings.Join(kept, "&") + sub
 }
 
 func sortedKeys(m map[string]bool) []string {

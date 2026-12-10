@@ -1,8 +1,14 @@
 # python — three files, three extractors.
 #
 #   requirements.txt      declared requirements, pinned by ==  (python/requirements)
-#   pyproject.toml        PEP 621 declared ranges              (python/pyprojecttoml)
+#   pyproject.toml        the project itself only             (python/pyprojecttoml)
 #   pylock/pylock.toml    PEP 751 resolved lockfile            (python/pylock)
+#
+# python/pyprojecttoml no longer emits [project.dependencies] as packages —
+# upstream now reports the project named in [project] as a single package
+# carrying the declared ranges in its Metadata. kunnus expands those back into
+# declared-range components (sbom.expandPyprojectDeclarations, below), and the
+# self-component itself is dropped by sbom.suppressManifestSelfComponents.
 #
 # Fixture provenance — both new files are real, from the projects that generated
 # them:
@@ -34,8 +40,11 @@ cpe  cpe:2.3:a:packaging:packaging:26.2:*:*:*:*:*:*:*
 purl pkg:pypi/pyproject-hooks@1.2.0
 cpe  cpe:2.3:a:pyproject-hooks:pyproject-hooks:1.2.0:*:*:*:*:*:*:*
 
-# python/pyprojecttoml — [project.dependencies] reported at the lowest version
-# each constraint admits (">=1.9.0" becomes 1.9.0).
+# python/pyprojecttoml — the extractor now emits only the project itself and
+# carries [project.dependencies] in its Metadata; sbom.expandPyprojectDeclarations
+# turns them back into components at the lowest version each constraint admits
+# (">=1.9.0" becomes 1.9.0). The self-component is dropped separately
+# (sbom.suppressManifestSelfComponents).
 purl pkg:pypi/blinker@1.9.0
 cpe  cpe:2.3:a:blinker:blinker:1.9.0:*:*:*:*:*:*:*
 purl pkg:pypi/click@8.1.3

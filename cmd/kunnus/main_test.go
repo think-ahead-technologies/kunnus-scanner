@@ -440,8 +440,12 @@ func TestCLI_SBOM_Repo_AllEcosystems(t *testing.T) {
 	var doc struct {
 		BOMFormat  string `json:"bomFormat"`
 		Components []struct {
-			PURL     string `json:"purl"`
-			CPE      string `json:"cpe"`
+			PURL   string `json:"purl"`
+			CPE    string `json:"cpe"`
+			Hashes []struct {
+				Algorithm string `json:"alg"`
+				Value     string `json:"content"`
+			} `json:"hashes"`
 			Licenses []struct {
 				License struct {
 					ID   string `json:"id"`
@@ -461,12 +465,21 @@ func TestCLI_SBOM_Repo_AllEcosystems(t *testing.T) {
 	purls := make(map[string]bool)
 	cpes := make(map[string]bool)
 	licenses := make(map[string]bool)
+	hashesByPURL := make(map[string]map[string]bool) // purl → algorithm set
 	for _, c := range doc.Components {
 		if c.PURL != "" {
 			purls[c.PURL] = true
 		}
 		if c.CPE != "" {
 			cpes[c.CPE] = true
+		}
+		for _, h := range c.Hashes {
+			if h.Algorithm != "" && h.Value != "" {
+				if hashesByPURL[c.PURL] == nil {
+					hashesByPURL[c.PURL] = map[string]bool{}
+				}
+				hashesByPURL[c.PURL][h.Algorithm] = true
+			}
 		}
 		for _, l := range c.Licenses {
 			if l.License.ID != "" {
@@ -534,11 +547,23 @@ func TestCLI_SBOM_Repo_AllEcosystems(t *testing.T) {
 		}
 		dependsOn[d.Ref] = set
 	}
+	// Lockfile-mined integrity hashes must bind to the emitted components —
+	// the npm fixture's two packages each carry a sha512 from package-lock.json.
+	// (scalibr now stamps npm purls with a ?source= qualifier; the encoder
+	// strips it, and these assertions prove the hash join survives that.)
+	for _, p := range []string{"pkg:npm/left-pad@1.3.0", "pkg:npm/express-lite@1.9.1"} {
+		if !hashesByPURL[p]["SHA-512"] {
+			t.Errorf("component %s missing its lockfile SHA-512 hash; got algorithms %v", p, hashesByPURL[p])
+		}
+	}
+
 	for _, tc := range []struct{ from, to string }{
 		// Cargo.lock: the fixture workspace package requires libc.
 		{"pkg:cargo/fixture@0.1.0", "pkg:cargo/libc@0.2.147"},
 		// Gemfile.lock: the real Rails lock's actioncable requires actionpack.
 		{"pkg:gem/actioncable@8.2.0.alpha", "pkg:gem/actionpack@8.2.0.alpha"},
+		// package-lock.json: express-lite depends on left-pad.
+		{"pkg:npm/express-lite@1.9.1", "pkg:npm/left-pad@1.3.0"},
 	} {
 		fromRef, toRef := refByPURL[tc.from], refByPURL[tc.to]
 		if fromRef == "" || toRef == "" {
