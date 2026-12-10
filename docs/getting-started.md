@@ -88,7 +88,7 @@ stdout, so you can pipe it; all log output goes to stderr.
 ### Scan an operating system
 
 ```shell
-# The machine you're standing on (default root: / on Unix, C:\ on Windows)
+# The machine you're standing on (default root: / on Unix, %SystemDrive%\ on Windows, normally C:\)
 kunnus sbom os --output machine.cdx.json
 
 # A mounted firmware image or extracted rootfs
@@ -100,13 +100,20 @@ kunnus sbom os /path/to/rootfs --target-os linux --output rootfs.cdx.json
 
 On Linux targets kunnus fingerprints the distro family (Debian, RHEL, SUSE,
 Alpine, Arch, Gentoo, Nix, …) and reads its package database; on Windows it
-reads the registry plus Chocolatey and winget state; on macOS it reads
+reads the registry plus Chocolatey and winget state — the registry only on the
+live Windows host; a mounted or offline Windows root gets the file-based
+Chocolatey and winget extractors; on macOS it reads
 Homebrew, MacPorts, and installed `.app` bundles. On every OS it also reads
 software installed outside the package manager from its own metadata — Go
 and Rust binaries, Java archives, Python, npm and Ruby packages, .NET
 assemblies on Windows — and surfaces non-packaged binaries, software compiled
 straight onto the image that no package manager knows about. The SBOM's root
-component is the OS itself, named and versioned from `etc/os-release` on Linux.
+component is the OS itself, named and versioned from `etc/os-release` on Linux;
+a root without `etc/os-release` (or without an `ID` in it) falls back to the
+directory's name — no distro version is detected there, so the emitted root
+version is backfilled with the kunnus build version and marked
+`kunnus:version-backfilled=true` (an explicit `--component-version` is used
+as-is, without the marker); the SBOM does not identify the distro.
 
 #### Mounting a firmware image
 
@@ -180,6 +187,8 @@ Registries are contacted over https only — also on `localhost` and private
 network addresses. Pass `--insecure-registry` for a registry that speaks
 plain http, and `--require-digest` in pipelines that must scan exactly the
 image they name (`app@sha256:…`) rather than whatever a tag points at today.
+The digest guarantee covers remote registry references only — docker-daemon
+and tarball sources are local and are not checked by the flag.
 
 ## Reading the output
 

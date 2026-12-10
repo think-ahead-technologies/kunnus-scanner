@@ -103,7 +103,7 @@ The [kunnus platform](https://kunnus.tech) handles that. Upload your SBOMs and m
 ## What it does
 
 - **`kunnus sbom repo [path]`** — scan a source-code tree, auto-detect ecosystems, emit CycloneDX 1.6.
-- **`kunnus sbom os [path]`** — scan an OS or firmware filesystem (auto-detects Linux distro family or Windows registry), including software installed outside the package manager (Go/Rust binaries, JARs, Python/npm/Ruby packages, .NET assemblies).
+- **`kunnus sbom os [path]`** — scan an OS or firmware filesystem (auto-detects Linux distro family or Windows registry), including software installed outside the package manager (Go/Rust binaries, JARs, Python/npm/Ruby packages, .NET assemblies on Windows).
 - **`kunnus sbom container <image|tarball>`** — scan a container image (registry pull over https only unless `--insecure-registry`; `--require-digest` to insist on digest-pinned references; OCI/docker-save tarball; or local docker daemon) with per-layer attribution.
 - **`kunnus upload <file>`** — push a CycloneDX or SPDX JSON SBOM to `app.kunnus.tech` over HTTPS; sends only the file, its version and the platform component/product id.
 

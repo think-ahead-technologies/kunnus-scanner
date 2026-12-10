@@ -102,7 +102,8 @@ kunnus sbom repo --ecosystem npm --ecosystem python
 ## `kunnus sbom os [path]`
 
 Generate an SBOM for an OS or firmware filesystem. `path` defaults to the
-filesystem root (`/` on Unix, `C:\` on Windows).
+filesystem root (`/` on Unix, `%SystemDrive%\` on Windows — normally `C:\`,
+falling back to `C:\` when the variable is unset).
 
 | Flag | Default | Description |
 |---|---|---|
@@ -143,7 +144,20 @@ pseudo-filesystems.
 The root component of the SBOM is the operating system. On Linux it is named
 and versioned from the root's `etc/os-release` (`ID` and `VERSION_ID`, e.g.
 `debian` / `12.5`); a root without one (bare extracted firmware) falls back to
-the directory's name with no version.
+the directory's name — no distro version is detected, so the emitted root
+version is backfilled with the kunnus build version and marked
+`kunnus:version-backfilled=true` (an explicit `--component-version` is used
+as-is, without the marker).
+
+The Windows registry and DISM extractors (`windows/ospackages`,
+`windows/regosversion`, `windows/regpatchlevel`, `windows/dismpatch`) query the
+*running* system rather than files under the root. They run only when the scan
+root is the live system drive of the Windows host kunnus runs on (`C:\`, or
+`%SystemDrive%`); for any other root (a mounted disk, an offline image) they are
+skipped with a warning, and the file-based extractors still run. This drop is
+by name, so it also applies to `--target-os windows` scans from Linux or macOS
+builds, where the non-Windows stand-ins of those extractors would otherwise
+be kept and fail at scan time with "only supported on Windows".
 
 Reading every executable needs read permission: a non-root scan of `/` can
 report `go/binary` / `rust/cargoauditable` plugin failures (exit code 1, SBOM
