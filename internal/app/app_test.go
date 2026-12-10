@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -185,8 +186,12 @@ func TestGenerateSBOM_PlanFailureIsReportedAgainstTheMode(t *testing.T) {
 func TestGenerateSBOM_RequiresAMode(t *testing.T) {
 	var buf bytes.Buffer
 	_, err := app.New().GenerateSBOM(context.Background(), &buf, app.Request{Target: "."})
-	if err == nil {
-		t.Fatal("want an error when no mode is set on the request")
+	var invalid *app.InvalidRequestError
+	if !errors.As(err, &invalid) || invalid.Field != "Mode" {
+		t.Fatalf("missing mode: got %v, want InvalidRequestError for Mode", err)
+	}
+	if got := err.Error(); got != "no scan mode set on the request" {
+		t.Errorf("missing mode message = %q", got)
 	}
 }
 

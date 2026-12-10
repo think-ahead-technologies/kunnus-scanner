@@ -112,7 +112,7 @@ type Result struct {
 // internal/command).
 func (s Service) GenerateSBOM(ctx context.Context, out io.Writer, req Request) (*Result, error) {
 	if req.Mode == nil {
-		return nil, errors.New("no scan mode set on the request")
+		return nil, &InvalidRequestError{Field: "Mode", Err: errors.New("no scan mode set on the request")}
 	}
 
 	// Validate everything cheap before the expensive half: a malformed serial

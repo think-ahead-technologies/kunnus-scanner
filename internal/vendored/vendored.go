@@ -52,7 +52,8 @@ type Hit struct {
 	PURL string
 }
 
-// Survey walks fsys looking for C/C++ vendored library directories.
+// Survey walks fsys looking for C/C++ vendored library directories. rootName
+// is the scan root basename, or empty if the caller has no name for the root.
 // For each candidate it emits one Hit plus an entry in the returned
 // hashes.Map (keyed by the hit's PURL) containing one Hash per source file.
 //
@@ -77,18 +78,17 @@ type Hit struct {
 // Taking an fs.FS rather than a path lets the caller pass the scan root it has
 // already opened, and keeps this package off the host filesystem directly.
 //
-// Only regular files are hashed, and every read goes through safeio.Open: a
-// source file that is a symlink (to /dev/zero, a FIFO, or a host file outside
-// the tree) resolves inside the scan root or is refused, so no digest of a
-// file outside the scanned tree can reach the SBOM.
-func Survey(fsys fs.FS) ([]Hit, hashes.Map) {
+// Only regular files are hashed, and every read goes through safeio.Open.
+// Protection against symlinks swapped in during the scan depends on fsys
+// confining its opens to the scan root, as repo mode's filesystem does.
+func Survey(fsys fs.FS, rootName string) ([]Hit, hashes.Map) {
 	digests := make(hashes.Map)
 
 	// First pass: locate candidate library directories. We find them in a
 	// dedicated walk because the hashing pass needs to descend into a single
 	// candidate as a unit (file cap, nested-vendored detection) and mixing the
 	// two passes makes the per-candidate state hard to reason about.
-	candidates := findCandidates(fsys)
+	candidates := findCandidates(fsys, rootName)
 
 	hits := make([]Hit, 0, len(candidates))
 	for _, libDir := range candidates {
@@ -115,7 +115,7 @@ func Survey(fsys fs.FS) ([]Hit, hashes.Map) {
 // not the parent itself — `third_party/zlib` is a candidate, `third_party` is
 // not. Nested vendored containers under an already-claimed library are pruned
 // to avoid duplicate matches.
-func findCandidates(fsys fs.FS) []string {
+func findCandidates(fsys fs.FS, rootName string) []string {
 	var candidates []string
 	// claimedPrefixes lists subtree roots already covered by an outer candidate.
 	// We use prefix matching with a trailing separator to avoid `lib` matching
@@ -144,7 +144,11 @@ func findCandidates(fsys fs.FS) []string {
 		if p != "." && fswalk.SkipDirForVendoredSearch(d.Name()) {
 			return fs.SkipDir
 		}
-		if !fswalk.IsVendoredDir(d.Name()) {
+		name := d.Name()
+		if p == "." && rootName != "" {
+			name = rootName
+		}
+		if !fswalk.IsVendoredDir(name) {
 			return nil
 		}
 		// Enumerate one level: each subdirectory is a library candidate.
@@ -239,8 +243,8 @@ func hashLib(fsys fs.FS, libDir string) ([]hashes.Hash, bool) {
 
 // md5File hashes p inside fsys. The open goes through safeio, which resolves
 // symlinks inside the scan root and refuses anything that is not a regular
-// file (a FIFO, device or directory named *.c is never opened), so a file
-// swapped for an outward symlink after the walk saw it is still not read.
+// file based on its metadata before opening it. A confined fsys also rejects
+// paths that escape the root if a symlink is swapped in before the open.
 func md5File(fsys fs.FS, p string) (string, error) {
 	f, err := safeio.Open(fsys, p)
 	if err != nil {

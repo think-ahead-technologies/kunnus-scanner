@@ -156,13 +156,14 @@ func TestNormalizeSerial(t *testing.T) {
 
 func TestBOMVersion(t *testing.T) {
 	now := time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
-	if got := bomVersion("2026-07-30T10:30:00Z", now); got != 1785407400 {
+	clock := func() time.Time { return now }
+	if got := bomVersion("2026-07-30T10:30:00Z", clock); got != 1785407400 {
 		t.Errorf("bomVersion from timestamp = %d, want 1785407400", got)
 	}
-	if got := bomVersion("garbage", now); got != int(now.Unix()) {
+	if got := bomVersion("garbage", clock); got != int(now.Unix()) {
 		t.Errorf("bomVersion fallback = %d, want %d", got, now.Unix())
 	}
-	if got := bomVersion("", now); got != int(now.Unix()) {
+	if got := bomVersion("", clock); got != int(now.Unix()) {
 		t.Errorf("bomVersion empty = %d, want %d", got, now.Unix())
 	}
 }
@@ -173,12 +174,14 @@ func TestEncode_SeriesSetsSerialAndTimestampVersion(t *testing.T) {
 	series := bom.Series{Mode: "repo", ID: "acme/widget", Version: "1.2.3"}
 	comp := bom.ComponentInfo{Name: "widget", Version: "1.2.3", Type: "application"}
 
+	now := time.Date(2025, time.March, 1, 12, 34, 56, 0, time.FixedZone("UTC+2", 2*60*60))
 	encode := func() map[string]any {
 		var buf bytes.Buffer
 		if err := Encode(&buf, Options{
 			Inventory: sampleInventory(),
 			Component: comp,
 			Series:    series,
+			Now:       func() time.Time { return now },
 		}); err != nil {
 			t.Fatalf("Encode: %v", err)
 		}
@@ -204,6 +207,9 @@ func TestEncode_SeriesSetsSerialAndTimestampVersion(t *testing.T) {
 	parsed, err := time.Parse(time.RFC3339, ts)
 	if err != nil {
 		t.Fatalf("metadata.timestamp %q not RFC3339: %v", ts, err)
+	}
+	if !parsed.Equal(now) {
+		t.Errorf("metadata.timestamp = %q, want %s", ts, now.UTC().Format(time.RFC3339))
 	}
 	version, _ := first["version"].(float64)
 	if int64(version) != parsed.Unix() {

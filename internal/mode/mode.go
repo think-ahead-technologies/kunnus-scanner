@@ -66,10 +66,9 @@ type Plan struct {
 	// filesystem scan over Config.ScanRoots. Only the container mode sets it.
 	Image image.Image
 
-	// Close releases resources the planner acquired that outlive Plan — today
-	// the container mode's unpacked image, whose content blob scalibr stages in
-	// $TMPDIR as image-blob-*. nil for modes that hold nothing (repo, os). The
-	// runner calls it once the scan and encode are done, on success and on
+	// Close releases resources the planner acquired that outlive Plan, such as
+	// repo mode's confined filesystem or container mode's unpacked image. It
+	// is nil for modes that hold nothing. The runner calls it on success and
 	// failure alike, so cleanup never depends on a garbage-collection cycle.
 	// A planner that fails after acquiring a resource releases it itself and
 	// returns no Plan.

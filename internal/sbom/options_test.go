@@ -92,7 +92,7 @@ func TestEncode_InjectedSerialSourceReachesTheDocument(t *testing.T) {
 
 // The clock is the fallback for a document version when the converter's
 // timestamp cannot be parsed. Encode always produces a parseable one, so the
-// port is exercised where it actually reads: the metadata stage.
+// fallback is exercised directly in the metadata stage.
 func TestEnrichCDXMetadata_InjectedClockDatesAnUnparseableTimestamp(t *testing.T) {
 	now := time.Date(2026, 7, 30, 12, 0, 0, 0, time.UTC)
 	cdxBom := &cyclonedx.BOM{

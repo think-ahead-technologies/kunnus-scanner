@@ -48,7 +48,7 @@ func enrichCDXMetadata(cdxBom *cyclonedx.BOM, opts Options) error {
 			if cdxBom.Metadata != nil {
 				ts = cdxBom.Metadata.Timestamp
 			}
-			cdxBom.Version = bomVersion(ts, opts.now().UTC())
+			cdxBom.Version = bomVersion(ts, opts.now)
 		}
 	}
 	if cdxBom.Metadata == nil {

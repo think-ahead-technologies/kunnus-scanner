@@ -26,6 +26,7 @@ func Encode(out io.Writer, opts Options) error {
 		ComponentVersion: opts.Component.Version,
 		ComponentType:    componentType,
 		Authors:          []string{"kunnus-" + version.Version},
+		Timestamp:        opts.now(),
 	}
 
 	cdxBom := converter.ToCDX(opts.Inventory, cfg)

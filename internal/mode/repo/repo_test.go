@@ -15,6 +15,22 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/mode"
 )
 
+func planRepo(t *testing.T, root string, overrides mode.Overrides) (*mode.Plan, error) {
+	t.Helper()
+	plan, err := New().Plan(context.Background(), root, overrides)
+	if err == nil {
+		if plan.Close == nil {
+			t.Fatal("Plan.Close must release the confined filesystem")
+		}
+		t.Cleanup(func() {
+			if err := plan.Close(); err != nil {
+				t.Errorf("close plan: %v", err)
+			}
+		})
+	}
+	return plan, err
+}
+
 func TestIntersect(t *testing.T) {
 	got := intersect([]string{"npm", "go", "dotnet"}, []string{"go", "rust", "dotnet"})
 	want := []string{"go", "dotnet"}
@@ -27,7 +43,7 @@ func TestPlan_DetectsGoEcosystem(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/x\n\ngo 1.21\n")
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -57,7 +73,7 @@ func TestPlan_DetectsGoEcosystem(t *testing.T) {
 
 func TestPlan_EmptyTreeFailsExplicitly(t *testing.T) {
 	root := t.TempDir()
-	_, err := New().Plan(context.Background(), root, mode.Overrides{})
+	_, err := planRepo(t, root, mode.Overrides{})
 	if err == nil {
 		t.Fatal("expected error for empty tree, got nil")
 	}
@@ -68,7 +84,7 @@ func TestPlan_EcosystemOverrideRestricts(t *testing.T) {
 	writeFile(t, filepath.Join(root, "go.mod"), "module x\n")
 	writeFile(t, filepath.Join(root, "package.json"), "{}")
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{
+	plan, err := planRepo(t, root, mode.Overrides{
 		Ecosystems: []string{"npm"},
 	})
 	if err != nil {
@@ -131,7 +147,7 @@ func TestPlan_CargoLockSupersedesManifestExtractor(t *testing.T) {
 // set, so a test can assert on selection without reaching into scalibr.
 func planPluginNames(t *testing.T, root string, ov mode.Overrides) map[string]bool {
 	t.Helper()
-	plan, err := New().Plan(context.Background(), root, ov)
+	plan, err := planRepo(t, root, ov)
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -155,7 +171,7 @@ func TestPlan_EveryShippedPluginResolves(t *testing.T) {
 		writeFile(t, filepath.Join(root, marker), "")
 	}
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan on mixed tree: %v", err)
 	}
@@ -177,7 +193,7 @@ func TestPlan_FiltersOSIncompatiblePlugins(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "packages.lock.json"), `{"version":1,"dependencies":{}}`)
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -198,7 +214,7 @@ func TestPlan_VendoredOnlyRepoStillSucceeds(t *testing.T) {
 	writeFile(t, filepath.Join(root, "third_party", "zlib", "zlib.h"), "// header\n")
 	writeFile(t, filepath.Join(root, "README.md"), "# my cpp app\n") // unrelated noise
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan should succeed for vendored-only repo: %v", err)
 	}
@@ -213,6 +229,22 @@ func TestPlan_VendoredOnlyRepoStillSucceeds(t *testing.T) {
 	}
 }
 
+func TestPlan_ScanRootIsVendoredContainer(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "third_party")
+	writeFile(t, filepath.Join(root, "zlib", "deflate.c"), "// vendored zlib\n")
+
+	plan, err := planRepo(t, root, mode.Overrides{})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if got := plan.ExtraComponents; len(got) != 1 || got[0].BomRef != "vendored:zlib" {
+		t.Fatalf("ExtraComponents = %+v, want one component for zlib at the root", got)
+	}
+	if got := plan.Hashes[plan.ExtraComponents[0].PURL]; len(got) != 1 || got[0].Path != "deflate.c" {
+		t.Errorf("Hashes = %+v, want the hash for deflate.c", got)
+	}
+}
+
 func TestPlan_VendoredCppSurfacesAsExtraComponent(t *testing.T) {
 	// Mixed tree: a Go module (so detection succeeds and Plan returns) plus a
 	// vendored C/C++ library. The vendored hit must land in Plan.ExtraComponents
@@ -222,7 +254,7 @@ func TestPlan_VendoredCppSurfacesAsExtraComponent(t *testing.T) {
 	writeFile(t, filepath.Join(root, "third_party", "zlib", "deflate.c"), "// vendored\n")
 	writeFile(t, filepath.Join(root, "third_party", "zlib", "zlib.h"), "// header\n")
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -277,7 +309,7 @@ func TestPlan_ScanRootFSReportsSymlinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}

@@ -5,6 +5,7 @@ package repo
 import (
 	"context"
 	"fmt"
+	"io"
 	"path/filepath"
 	"slices"
 
@@ -41,20 +42,27 @@ func (*Mode) Name() string { return "repo" }
 // Plan walks path once, surveying both lockfile-based ecosystems and the
 // native digests inside those lockfiles, then maps the detected ecosystems
 // to scalibr plugin names and returns a ScanConfig that scans only path.
-func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan, error) {
+func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (plan *mode.Plan, err error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve path: %w", err)
 	}
 
-	rootFS := scalibrfs.DirFS(abs)
+	rootFS := scalibrfs.ConfinedDirFS(abs)
+	closeRoot := rootFS.(io.Closer).Close // ConfinedDirFS documents io.Closer support.
+	defer func() {
+		if plan == nil {
+			_ = closeRoot()
+		}
+	}()
+	rootName := filepath.Base(abs)
 	ecosystems, hashMap, licenseMap, graphMap, superseded := ecosystem.Survey(rootFS)
 
 	// Vendored C/C++ libraries are surfaced unconditionally — the C/C++ source
 	// check inside ecosystem.SurveyVendored keeps it quiet for Go/Python/JS-only vendor
 	// directories. Hashes merge directly into the same map so the SBOM injector
 	// picks them up without a second code path.
-	vendoredHits, vendoredHashes := ecosystem.SurveyVendored(rootFS)
+	vendoredHits, vendoredHashes := ecosystem.SurveyVendored(rootFS, rootName)
 	hashMap.Merge(vendoredHashes)
 	extras := make([]bom.ExtraComponent, 0, len(vendoredHits))
 	for _, hit := range vendoredHits {
@@ -133,11 +141,12 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 
 	return &mode.Plan{
 		Config: cfg,
+		Close:  closeRoot,
 		// A repo scan reads source (manifests, lockfiles), so its generation
 		// context is pre-build.
 		Lifecycle: bom.LifecyclePreBuild,
 		Component: bom.ComponentInfo{
-			Name:    filepath.Base(abs),
+			Name:    rootName,
 			Version: "",
 			Type:    bom.ComponentTypeApplication,
 		},

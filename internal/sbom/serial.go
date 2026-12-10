@@ -74,9 +74,9 @@ func NormalizeSerial(s string) (string, error) {
 // otherwise). Successive scans of one series thus get strictly increasing
 // versions without the scanner having to know which revisions came before —
 // consumers order series members by version, exactly as CycloneDX specifies.
-func bomVersion(timestamp string, now time.Time) int {
+func bomVersion(timestamp string, now func() time.Time) int {
 	if t, err := time.Parse(time.RFC3339, timestamp); err == nil {
 		return int(t.Unix())
 	}
-	return int(now.Unix())
+	return int(now().Unix())
 }

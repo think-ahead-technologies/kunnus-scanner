@@ -12,6 +12,6 @@ import (
 // SurveyVendored returns vendored C/C++ library hits and their per-file hashes.
 // It runs independently of lockfile detection so vendored-only repositories
 // are supported; directories without C/C++ source produce no hits.
-func SurveyVendored(fsys fs.FS) ([]vendored.Hit, hashes.Map) {
-	return vendored.Survey(fsys)
+func SurveyVendored(fsys fs.FS, rootName string) ([]vendored.Hit, hashes.Map) {
+	return vendored.Survey(fsys, rootName)
 }
