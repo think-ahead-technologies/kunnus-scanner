@@ -127,3 +127,28 @@ func TestNormalize_UnbalancedParenthesis(t *testing.T) {
 		}
 	}
 }
+
+func TestCombine(t *testing.T) {
+	id := func(v string) Normalized { return Normalized{Value: v, Kind: KindID} }
+	expr := func(v string) Normalized { return Normalized{Value: v, Kind: KindExpression} }
+	ref := func(v string) Normalized { return Normalized{Value: v, Kind: KindCustomRef} }
+	cases := []struct {
+		name  string
+		op    Operator
+		parts []Normalized
+		want  Normalized
+	}{
+		{"single part unchanged", Or, []Normalized{id("MIT")}, id("MIT")},
+		{"ids joined", And, []Normalized{id("MIT"), id("Unicode-3.0")}, expr("MIT AND Unicode-3.0")},
+		{"compound parts parenthesized", Or,
+			[]Normalized{id("Apache-2.0"), expr("GPL-2.0-only WITH Classpath-exception-2.0")},
+			expr("Apache-2.0 OR (GPL-2.0-only WITH Classpath-exception-2.0)")},
+		{"custom ref is an operand", Or, []Normalized{id("MIT"), ref("LicenseRef-kunnus-Foo")},
+			expr("MIT OR LicenseRef-kunnus-Foo")},
+	}
+	for _, c := range cases {
+		if got := Combine(c.op, c.parts); got != c.want {
+			t.Errorf("%s: Combine = %+v, want %+v", c.name, got, c.want)
+		}
+	}
+}

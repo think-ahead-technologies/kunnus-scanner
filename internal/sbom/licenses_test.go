@@ -186,3 +186,38 @@ func TestInjectLicenses_IDsWithoutExpressionStayLicenseObjects(t *testing.T) {
 		}
 	}
 }
+
+// license.id is an enum of the SPDX ids CycloneDX 1.6 lists. A valid SPDX value
+// outside it — a LicenseRef, a `+` form, an id newer than the list — goes in
+// the expression form, which takes any SPDX expression.
+func TestInjectLicenses_IDOutsideCycloneDXListIsExpression(t *testing.T) {
+	cases := map[string]string{
+		"LicenseRef-Vendor":          "LicenseRef-Vendor",
+		"(LicenseRef-Vendor)":        "LicenseRef-Vendor",
+		"MIT+":                       "MIT+",
+		"(Unicode-3.0)":              "Unicode-3.0",
+		"DocumentRef-x:LicenseRef-y": "DocumentRef-x:LicenseRef-y",
+	}
+	for in, want := range cases {
+		lics := injectAndGet(t, []string{in}, nil)
+		if len(lics) != 1 || lics[0].License != nil || lics[0].Expression != want {
+			t.Errorf("%q: got %+v, want one expression %q", in, lics, want)
+		}
+	}
+}
+
+func TestInjectLicenses_ListedIDStaysLicenseObject(t *testing.T) {
+	for _, in := range []string{"(MIT)", "GPL-2.0+"} {
+		lics := injectAndGet(t, []string{in}, nil)
+		if len(lics) != 1 || lics[0].License == nil || lics[0].Expression != "" {
+			t.Errorf("%q: got %+v, want one license object", in, lics)
+		}
+	}
+}
+
+func TestInjectLicenses_IDOutsideListMergesWithOthers(t *testing.T) {
+	lics := injectAndGet(t, []string{"MIT", "Unicode-3.0"}, nil)
+	if len(lics) != 1 || lics[0].Expression != "MIT AND Unicode-3.0" {
+		t.Errorf("got %+v, want one expression \"MIT AND Unicode-3.0\"", lics)
+	}
+}

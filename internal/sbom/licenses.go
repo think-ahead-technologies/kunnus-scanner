@@ -3,8 +3,6 @@
 package sbom
 
 import (
-	"strings"
-
 	cyclonedx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/inventory"
@@ -66,7 +64,12 @@ func inventoryLicenses(pkgs []*extractor.Package) []string {
 // CycloneDX admits either a list of license objects or exactly one expression,
 // never a mix: strict consumers (Dependency-Track) reject the whole SBOM
 // otherwise. So when an expression appears alongside any other licence, all of
-// them are folded into one expression (see mergeExpression).
+// them are folded into one expression joined with AND. AND is the conjunction a
+// list of licences states for a distributed package — a Debian copyright file
+// names a licence per file set, and all of them apply — while a dual-licence
+// choice survives intact inside its own parentheses (license.Combine). Sources
+// whose lists mean a choice (Maven POM <licenses>) join them with OR themselves
+// before they reach this stage.
 func licenseChoices(raws []string) cyclonedx.Licenses {
 	seen := make(map[string]bool)
 	var norms []license.Normalized
@@ -77,11 +80,12 @@ func licenseChoices(raws []string) cyclonedx.Licenses {
 			continue
 		}
 		seen[n.Value] = true
+		n = cdxEncodable(n)
 		norms = append(norms, n)
 		hasExpression = hasExpression || n.Kind == license.KindExpression
 	}
 	if hasExpression && len(norms) > 1 {
-		return cyclonedx.Licenses{licenseChoice(mergeExpression(norms))}
+		return cyclonedx.Licenses{licenseChoice(license.Combine(license.And, norms))}
 	}
 	var out cyclonedx.Licenses
 	for _, n := range norms {
@@ -90,22 +94,15 @@ func licenseChoices(raws []string) cyclonedx.Licenses {
 	return out
 }
 
-// mergeExpression joins licences into one SPDX expression with AND, in input
-// order, parenthesizing compound parts so their operators keep their meaning.
-// AND is the conjunction a list of licences states for a distributed package —
-// a Debian copyright file names a licence per file set, and all of them apply —
-// while a dual-licence choice survives intact inside its own parentheses.
-// LicenseRef-... ids are valid SPDX expression operands.
-func mergeExpression(norms []license.Normalized) license.Normalized {
-	parts := make([]string, len(norms))
-	for i, n := range norms {
-		if n.Kind == license.KindExpression {
-			parts[i] = "(" + n.Value + ")"
-		} else {
-			parts[i] = n.Value
-		}
+// cdxEncodable reclassifies an SPDX id that CycloneDX 1.6 does not list for
+// license.id — a LicenseRef or DocumentRef, a `+` form, an id newer than the
+// spec's copy of the SPDX list — as an expression: the expression field takes
+// any valid SPDX expression, a lone id included. Listed ids are unchanged.
+func cdxEncodable(n license.Normalized) license.Normalized {
+	if n.Kind == license.KindID && !cdxLicenseIDs()[n.Value] {
+		n.Kind = license.KindExpression
 	}
-	return license.Normalized{Value: strings.Join(parts, " AND "), Kind: license.KindExpression}
+	return n
 }
 
 // licenseChoice maps one normalized license to its CDX representation. A single

@@ -103,6 +103,37 @@ func Normalize(raw string) (Normalized, bool) {
 	return Normalized{Value: licenseRef(s), Kind: KindCustomRef}, true
 }
 
+// Operator is an SPDX conjunction used to combine licences into one expression.
+type Operator string
+
+const (
+	// And states that every licence applies (e.g. one per file set).
+	And Operator = "AND"
+	// Or states a choice: the licensee may pick any one of them.
+	Or Operator = "OR"
+)
+
+// Combine joins normalized licences into one SPDX expression with op, in input
+// order. Compound parts are parenthesized so their own operators keep their
+// meaning regardless of op's precedence; single ids and LicenseRefs are bare
+// operands. One part is returned unchanged.
+func Combine(op Operator, parts []Normalized) Normalized {
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	vals := make([]string, len(parts))
+	for i, n := range parts {
+		// Canonical compound expressions always contain spaces around their
+		// operators; single ids never contain a space.
+		if strings.Contains(n.Value, " ") {
+			vals[i] = "(" + n.Value + ")"
+		} else {
+			vals[i] = n.Value
+		}
+	}
+	return Normalized{Value: strings.Join(vals, " "+string(op)+" "), Kind: KindExpression}
+}
+
 // balancedParenthesis reports whether every "(" in s is matched by a later ")".
 // go-spdx panics on a dangling open parenthesis (a nil-pointer deref), so
 // callers must screen out unbalanced parens before validating a string as an

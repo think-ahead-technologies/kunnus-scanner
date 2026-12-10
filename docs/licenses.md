@@ -24,7 +24,17 @@ CycloneDX allows `licenses[]` to be either a list of licence objects or exactly
 one expression, never a mix. When a component has an expression alongside any
 other licence (common for Debian copyright files, which name a licence per file
 set), all of them are joined into one expression with `AND`, compound parts
-parenthesized: `MIT AND (Libpng OR Apache-2.0)`.
+parenthesized: `MIT AND (Libpng OR Apache-2.0)`. Maven is the exception to
+AND: a POM's `<licenses>` entries are alternatives ("the user can select any of
+them"), so the Java manifest parser joins them with `OR` before they reach this
+step: `Apache-2.0 OR (GPL-2.0-only WITH Classpath-exception-2.0)`.
+
+`license.id` only takes the SPDX ids CycloneDX 1.6 lists (its bundled
+`spdx.schema.json`). A valid SPDX value outside that list is written as an
+expression instead: a `LicenseRef-`/`DocumentRef-` from the package metadata,
+a `+` form such as `MIT+`, or an id newer than the spec's copy of the SPDX
+list (`Unicode-3.0`). Licences kunnus mints itself (`LicenseRef-kunnus-…`) go
+in `license.name`.
 
 ## Sources
 
