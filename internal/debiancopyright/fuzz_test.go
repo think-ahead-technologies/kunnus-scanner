@@ -23,7 +23,7 @@ func FuzzLicensesFromCopyright(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, data string) {
-		got := licensesFromCopyright([]byte(data))
+		got, _ := licensesFromCopyright([]byte(data))
 		seen := make(map[string]bool, len(got))
 		for _, id := range got {
 			if id == "" {

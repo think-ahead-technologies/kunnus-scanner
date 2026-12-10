@@ -3,8 +3,8 @@
 package modustoolbox
 
 import (
-	"bufio"
 	"context"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -13,6 +13,8 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Name is the scalibr plugin name for the ModusToolbox extractor. It is a
@@ -59,9 +61,15 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // Extract reads the manifest's single line and, if it names a GitHub repo at a
 // git ref, emits one pkg:github package. A malformed or non-github manifest
 // yields no package (and no error): a single bad .mtb must not fail the scan.
+//
+// Running past maxLineBytes without finding a manifest line is logged with the
+// file's path: it is not a malformed manifest but an unread one, so it must not
+// pass as "this .mtb declares nothing". It is logged rather than returned, the
+// same rule platformio follows for its line bound: a returned error becomes a
+// plugin failure and a non-zero exit, and one oversized .mtb must not fail the
+// scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	sc := bufio.NewScanner(input.Reader)
-	sc.Buffer(make([]byte, 0, 4096), maxLineBytes)
+	sc := safeio.NewLineScanner(input.Reader, maxLineBytes)
 	for sc.Scan() {
 		ref := parseLine(sc.Text())
 		if ref == nil {
@@ -73,6 +81,9 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			PURLType: "github",
 			Location: extractor.LocationFromPath(input.Path),
 		}}}, nil
+	}
+	if err := sc.Err(); err != nil {
+		slog.Warn("modustoolbox manifest truncated; its dependency is missing from the SBOM", "path", input.Path, "err", err)
 	}
 	return inventory.Inventory{}, nil
 }

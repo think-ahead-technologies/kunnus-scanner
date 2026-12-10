@@ -633,6 +633,12 @@ for new code, all enforced in review:
   Directory walks check `d.Type().IsRegular()` before opening; path-based
   walks (vendored) read through an `os.Root`. zstd goes through
   `safeio.DecodeZstd`.
+- **Line scanning** goes through `safeio.NewLineScanner` with a named bound
+  (`safeio.MaxLineBytes` unless the format has its own), never bufio's silent
+  64 KiB default, and the scanner's error is checked: a cut-short read is
+  returned or logged with the path, and partial results are kept. Parsers that
+  act on each line use `safeio.EachCompleteLine`, which drops the final line a
+  read error may have cut mid-field.
 - **Panics** are isolated at three seams: `scan` wraps every extractor and
   enricher (kunnus and scalibr alike) so a panic is a recorded plugin failure
   (exit 1, SBOM written); `ecosystem.Survey`'s parser runner and

@@ -3,11 +3,15 @@
 package osfamily_test
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/think-ahead/kunnus-scanner/internal/osfamily"
 )
@@ -206,5 +210,51 @@ func TestLinuxOSRelease(t *testing.T) {
 				t.Errorf("version = %q, want %q", version, tc.wantVersion)
 			}
 		})
+	}
+}
+
+// A line in etc/os-release past bufio.Scanner's 64 KiB default token size must
+// not end the parse. Everything below it — potentially ID itself — would go
+// unread, and the caller cannot tell a truncated file from a distroless root:
+// both look like "no ID", which silently drops the operating-system component
+// and every distro plugin with it.
+func TestLinuxOSRelease_LongLineDoesNotTruncate(t *testing.T) {
+	fsys := fstest.MapFS{
+		"etc/os-release": &fstest.MapFile{Data: []byte(
+			"PRETTY_NAME=\"" + strings.Repeat("x", 100*1024) + "\"\n" +
+				"ID=debian\nVERSION_ID=\"12\"\n")},
+	}
+
+	id, version, ok := osfamily.LinuxOSRelease(fsys)
+
+	if !ok || id != "debian" || version != "12" {
+		t.Errorf("LinuxOSRelease = (%q, %q, %v), want (debian, 12, true) — fields after an over-long line were dropped", id, version, ok)
+	}
+}
+
+// A line past the os-release line bound ends the parse. That must be logged
+// (the ID may sit below the cut, which otherwise reads exactly like a
+// distroless root), with the file's path, and once per scan: os mode calls
+// both LinuxDistroFamilies and LinuxOSRelease on the same root.
+func TestLinuxOSRelease_TruncationIsLoggedOnce(t *testing.T) {
+	fsys := fstest.MapFS{
+		"etc/os-release": &fstest.MapFile{Data: []byte(
+			"NAME=Debian\nPRETTY_NAME=\"" + strings.Repeat("x", 2<<20) + "\"\nID=debian\n")},
+	}
+
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	_ = osfamily.LinuxDistroFamilies(fsys)
+	_, _, _ = osfamily.LinuxOSRelease(fsys)
+
+	out := logs.String()
+	if n := strings.Count(out, "level=WARN"); n != 1 {
+		t.Fatalf("got %d WARN lines, want exactly 1:\n%s", n, out)
+	}
+	if !strings.Contains(out, "path=etc/os-release") {
+		t.Errorf("warning does not name path=etc/os-release:\n%s", out)
 	}
 }

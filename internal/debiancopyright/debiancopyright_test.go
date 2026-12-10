@@ -5,6 +5,7 @@ package debiancopyright
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -45,7 +46,10 @@ func TestParseDEP5(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := parseDEP5([]byte(tc.copyright))
+			got, err := parseDEP5([]byte(tc.copyright))
+			if err != nil {
+				t.Fatalf("parseDEP5(%q) unexpected error: %v", name, err)
+			}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %v, want %v", got, tc.want)
 			}
@@ -86,12 +90,12 @@ func TestLicensesFromCopyright_Priority(t *testing.T) {
 	// DEP-5 is authoritative: its "GPL-2+" wins over the GPL-2 pointer in the
 	// same file (the classifier is not consulted).
 	dep5AndPointer := "Files: *\nLicense: GPL-2+\n On Debian see /usr/share/common-licenses/GPL-2\n"
-	if got := licensesFromCopyright([]byte(dep5AndPointer)); !reflect.DeepEqual(got, []string{"GPL-2.0-or-later"}) {
+	if got, _ := licensesFromCopyright([]byte(dep5AndPointer)); !reflect.DeepEqual(got, []string{"GPL-2.0-or-later"}) {
 		t.Errorf("DEP-5+pointer = %v, want [GPL-2.0-or-later] (DEP-5 wins)", got)
 	}
 	// Pointer-only (no DEP-5, no inline text): resolved by the pointer, cheaply.
 	pointerOnly := "This package is free software.\nOn Debian see /usr/share/common-licenses/GPL-3 for the full text.\n"
-	if got := licensesFromCopyright([]byte(pointerOnly)); !reflect.DeepEqual(got, []string{"GPL-3.0-only"}) {
+	if got, _ := licensesFromCopyright([]byte(pointerOnly)); !reflect.DeepEqual(got, []string{"GPL-3.0-only"}) {
 		t.Errorf("pointer-only = %v, want [GPL-3.0-only]", got)
 	}
 }
@@ -99,13 +103,13 @@ func TestLicensesFromCopyright_Priority(t *testing.T) {
 func TestLicensesFromCopyright_ClassifierFallback(t *testing.T) {
 	// A DEP-5 declaration is used as-is (deterministic), and the classifier is
 	// never consulted for it.
-	if got := licensesFromCopyright([]byte("Files: *\nLicense: GPL-2+\n")); !reflect.DeepEqual(got, []string{"GPL-2.0-or-later"}) {
+	if got, _ := licensesFromCopyright([]byte("Files: *\nLicense: GPL-2+\n")); !reflect.DeepEqual(got, []string{"GPL-2.0-or-later"}) {
 		t.Errorf("DEP-5 path = %v, want [GPL-2.0-or-later]", got)
 	}
 	// A free-text copyright with no License field but inlined licence text falls
 	// back to the classifier.
 	freeText := "This package was debianized by someone.\n\n" + mitLicenseText
-	got := licensesFromCopyright([]byte(freeText))
+	got, _ := licensesFromCopyright([]byte(freeText))
 	found := false
 	for _, id := range got {
 		if id == "MIT" {
@@ -176,5 +180,44 @@ func TestEnrich_KeepsExistingAndMissingFileSafe(t *testing.T) {
 	enrich(t, fstest.MapFS{}, pkg2)
 	if pkg2.Licenses != nil {
 		t.Errorf("Licenses = %v, want nil when copyright is absent", pkg2.Licenses)
+	}
+}
+
+// A copyright-file line past bufio.Scanner's 64 KiB default token size must not
+// end the DEP-5 scan: the License fields below it would go unread, and the
+// package silently falls through to the probabilistic classifier (or to no
+// licence at all) despite declaring one in machine-readable form.
+func TestParseDEP5_LongLineDoesNotTruncate(t *testing.T) {
+	data := []byte("Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\n" +
+		"Comment: " + strings.Repeat("x", 100*1024) + "\n" +
+		"\nFiles: *\nLicense: GPL-2\n")
+
+	got, err := parseDEP5(data)
+	if err != nil {
+		t.Fatalf("parseDEP5 unexpected error: %v", err)
+	}
+
+	if want := []string{"GPL-2.0-only"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("parseDEP5 = %v, want %v — fields after an over-long line were dropped", got, want)
+	}
+}
+
+// Past the token cap the DEP-5 scan stops. The licences read so far are kept
+// and returned alongside the error; Enrich records the cut-short read naming
+// the copyright path (see the ErrTooLarge warn beside it — the file cap and
+// the token cap are both 1 MiB, so a line long enough to trip the scanner
+// always trips the file read first; the error return keeps the signal testable).
+func TestParseDEP5_TruncatedLineReportsError(t *testing.T) {
+	data := []byte("Files: *\nLicense: GPL-2\n" +
+		"Comment: " + strings.Repeat("x", (1<<20)+1) + "\n" +
+		"Files: src/*\nLicense: MIT\n")
+
+	got, err := parseDEP5(data)
+
+	if want := []string{"GPL-2.0-only"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("parseDEP5 = %v, want the licences read before truncation %v", got, want)
+	}
+	if err == nil {
+		t.Error("a line past the token cap must report an error, not return silently")
 	}
 }

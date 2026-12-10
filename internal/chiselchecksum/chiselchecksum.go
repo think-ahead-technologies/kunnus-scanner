@@ -3,7 +3,6 @@
 package chiselchecksum
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"io/fs"
@@ -84,8 +83,7 @@ func parseDigests(fsys fs.FS, path string) map[string]string {
 	}
 
 	out := make(map[string]string)
-	sc := bufio.NewScanner(bytes.NewReader(raw))
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	sc := safeio.NewLineScanner(bytes.NewReader(raw), safeio.MaxLineBytes)
 	for sc.Scan() {
 		var rec struct {
 			Kind   string `json:"kind"`
@@ -98,6 +96,12 @@ func parseDigests(fsys fs.FS, path string) map[string]string {
 		if rec.Kind == "package" && rec.Name != "" && rec.SHA256 != "" {
 			out[rec.Name] = rec.SHA256
 		}
+	}
+	// A record past the token cap ends the scan; the digests read so far are
+	// still returned, but the packages below it silently lose their checksum, so
+	// say so rather than report a short map as a complete one.
+	if err := sc.Err(); err != nil {
+		slog.Warn("chisel checksum: manifest truncated", "path", path, "err", err)
 	}
 	return out
 }

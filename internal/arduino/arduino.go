@@ -3,9 +3,9 @@
 package arduino
 
 import (
-	"bufio"
 	"context"
 	"io"
+	"log/slog"
 	"path"
 	"strings"
 
@@ -14,6 +14,7 @@ import (
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
 
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
@@ -75,7 +76,11 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	var specs []pkgSpec
 	if strings.EqualFold(path.Base(input.Path), libraryPropertiesName) {
-		if p := parseLibraryProperties(input.Reader); p != nil {
+		p, err := parseLibraryProperties(input.Reader)
+		if err != nil {
+			slog.Warn("arduino library.properties read failed; metadata may be incomplete", "path", input.Path, "err", err)
+		}
+		if p != nil {
 			specs = []pkgSpec{*p}
 		}
 	} else {
@@ -104,17 +109,29 @@ type pkgSpec struct {
 // vendored library and returns it as a component, or nil when no name is
 // declared. Only name and version are read; the rest (author, sentence,
 // architectures, depends) is either display metadata or deliberately skipped.
-func parseLibraryProperties(r io.Reader) *pkgSpec {
+//
+// The scanner's token size matches the whole-file bound rather than taking
+// bufio's 64 KiB default: the fields are unordered, so a long "paragraph" value
+// above version would otherwise end the parse and leave the library silently
+// versionless. Sizing the two bounds together means no line inside an
+// acceptable file can be too long to read.
+//
+// The read itself is bounded by safeio rather than io.LimitReader: a file
+// past the bound fails with safeio.ErrTooLarge instead of ending the parse at
+// the cutoff. Either way a failed read keeps the fields from complete lines and
+// drops only the last line, which the failure may have cut mid-field; the
+// partial spec comes back alongside the error for the caller to record.
+func parseLibraryProperties(r io.Reader) (*pkgSpec, error) {
 	var spec pkgSpec
-	sc := bufio.NewScanner(io.LimitReader(r, maxFileBytes))
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	sc := safeio.NewLineScanner(safeio.LimitReader(r, maxFileBytes), maxFileBytes)
+	err := safeio.EachCompleteLine(sc, func(line string) {
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+			return
 		}
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			continue
+			return
 		}
 		switch strings.TrimSpace(key) {
 		case "name":
@@ -122,11 +139,11 @@ func parseLibraryProperties(r io.Reader) *pkgSpec {
 		case "version":
 			spec.version = strings.TrimSpace(value)
 		}
-	}
+	})
 	if spec.name == "" {
-		return nil
+		return nil, err
 	}
-	return &spec
+	return &spec, err
 }
 
 // sketchProject mirrors the sketch.yaml fields the parser reads: per-profile

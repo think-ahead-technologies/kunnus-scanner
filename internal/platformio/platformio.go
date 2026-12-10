@@ -3,9 +3,9 @@
 package platformio
 
 import (
-	"bufio"
 	"context"
 	"io"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -14,6 +14,8 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Name is the scalibr plugin name for the PlatformIO extractor. It is a
@@ -67,7 +69,11 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // (and no error): a single bad platformio.ini must not fail the scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	var pkgs []*extractor.Package
-	for _, entry := range parseINI(input.Reader) {
+	entries, err := parseINI(input.Reader)
+	if err != nil {
+		slog.Warn("platformio config truncated; some lib_deps entries will be missing", "path", input.Path, "err", err)
+	}
+	for _, entry := range entries {
 		p := parseEntry(entry)
 		if p == nil {
 			continue
@@ -87,39 +93,43 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 // continues a value on indented lines, so a "lib_deps =" key collects entries
 // until the next non-indented line; the single-line "lib_deps = x" form yields
 // its value directly. Comment lines (";", "#") are skipped.
-func parseINI(r io.Reader) []string {
+//
+// A line past maxLineBytes, or a config past maxConfigBytes (safeio.ErrTooLarge),
+// ends the scan. The entries from complete lines are still returned (a partial
+// dependency list beats none) and the error goes back to Extract, which logs it
+// rather than dropping the remaining sections silently. The last line before a
+// failed read is dropped, since the cutoff may fall inside an entry.
+func parseINI(r io.Reader) ([]string, error) {
 	var entries []string
 	inLibDeps := false
-	sc := bufio.NewScanner(io.LimitReader(r, maxConfigBytes))
-	sc.Buffer(make([]byte, 0, 4096), maxLineBytes)
-	for sc.Scan() {
-		line := sc.Text()
+	sc := safeio.NewLineScanner(safeio.LimitReader(r, maxConfigBytes), maxLineBytes)
+	err := safeio.EachCompleteLine(sc, func(line string) {
 		indented := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, ";") || strings.HasPrefix(trimmed, "#") {
-			continue
+			return
 		}
 		if indented {
 			if inLibDeps {
 				entries = append(entries, trimmed)
 			}
-			continue
+			return
 		}
 		inLibDeps = false
 		if strings.HasPrefix(trimmed, "[") {
-			continue
+			return
 		}
 		key, value, ok := strings.Cut(trimmed, "=")
 		if !ok || !strings.EqualFold(strings.TrimSpace(key), "lib_deps") {
-			continue
+			return
 		}
 		inLibDeps = true
 		// An inline value that is only a comment ("lib_deps = ; none") is blank.
 		if v := strings.TrimSpace(value); v != "" && !strings.HasPrefix(v, ";") && !strings.HasPrefix(v, "#") {
 			entries = append(entries, v)
 		}
-	}
-	return entries
+	})
+	return entries, err
 }
 
 // pkgSpec is one parsed lib_deps entry: the PURL type, the (possibly
