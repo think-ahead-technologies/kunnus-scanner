@@ -3,7 +3,9 @@
 package modustoolbox
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,10 +130,11 @@ func writeFile(t *testing.T, path, data string) {
 }
 
 // A .mtb whose line runs past maxLineBytes was not understood, it was cut off.
-// Extract returns an error for that (unlike a malformed manifest, which yields
-// no package and no error) so scalibr records a plugin status instead of the
-// file reading as "declares no dependency".
-func TestExtract_TruncatedManifestIsReported(t *testing.T) {
+// That is logged with the file's path, the same rule platformio follows for its
+// line bound, rather than returned: an error here becomes a plugin failure and
+// a non-zero exit, and one oversized manifest must not fail the scan. The file
+// still yields no package, since no manifest line was read.
+func TestExtract_TruncatedManifestIsLogged(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "huge.mtb"), strings.Repeat("x", maxLineBytes+1)+"\n")
 
@@ -141,12 +144,27 @@ func TestExtract_TruncatedManifestIsReported(t *testing.T) {
 	}
 	defer func() { _ = f.Close() }()
 
+	logs := captureSlog(t)
 	inv, err := New().Extract(context.Background(), &filesystem.ScanInput{Path: "huge.mtb", Reader: f})
 
-	if err == nil {
-		t.Fatal("Extract: want an error for a manifest past maxLineBytes, got nil")
+	if err != nil {
+		t.Fatalf("Extract: err = %v, want nil (the truncation is logged, not returned)", err)
 	}
 	if len(inv.Packages) != 0 {
 		t.Errorf("Extract returned %d packages for a truncated manifest, want 0", len(inv.Packages))
 	}
+	if out := logs.String(); !strings.Contains(out, "level=WARN") || !strings.Contains(out, "path=huge.mtb") {
+		t.Errorf("want a WARN naming path=huge.mtb, got log output:\n%s", out)
+	}
+}
+
+// captureSlog installs a buffer-backed slog.Default for one test and restores
+// the previous logger when the test ends.
+func captureSlog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	buf := &bytes.Buffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return buf
 }

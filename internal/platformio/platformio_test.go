@@ -4,8 +4,10 @@ package platformio
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,6 +15,8 @@ import (
 	scalibrfs "github.com/google/osv-scalibr/fs"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/stats"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // fixtureINI is a realistic platformio.ini: two environments, the multi-line
@@ -221,5 +225,34 @@ func TestParseINI_TruncationIsReported(t *testing.T) {
 	}
 	if want := []string{"bblanchon/ArduinoJson@6.21.3"}; len(got) != 1 || got[0] != want[0] {
 		t.Errorf("parseINI = %v, want the entries read before truncation %v", got, want)
+	}
+}
+
+// A config past maxConfigBytes must not be cut silently. The bound here falls
+// inside the last lib_deps entry: the entries from complete lines come back with
+// safeio.ErrTooLarge, and the cut entry is dropped rather than reaching the SBOM
+// as "knolleary/PubSubClient@2.8" (a version nobody declared).
+func TestParseINI_ConfigBoundIsExplicit(t *testing.T) {
+	head := "[env:a]\nlib_deps =\n  bblanchon/ArduinoJson@6.21.3\n"
+	cutAt := "  knolleary/PubSubClient@2.8"
+	var cfg strings.Builder
+	cfg.WriteString(head)
+	// Pad with comment lines (skipped, and they keep lib_deps open) so that the
+	// bound lands exactly after cutAt. Each line stays under maxLineBytes.
+	pad := maxConfigBytes - len(head) - len(cutAt)
+	for pad > 0 {
+		n := min(pad, maxLineBytes/2)
+		cfg.WriteString(";" + strings.Repeat("x", n-2) + "\n")
+		pad -= n
+	}
+	cfg.WriteString("  knolleary/PubSubClient@2.8.0\n")
+
+	got, err := parseINI(strings.NewReader(cfg.String()))
+
+	if !errors.Is(err, safeio.ErrTooLarge) {
+		t.Fatalf("parseINI: err = %v, want safeio.ErrTooLarge for a config past maxConfigBytes", err)
+	}
+	if want := []string{"bblanchon/ArduinoJson@6.21.3"}; !slices.Equal(got, want) {
+		t.Errorf("parseINI = %q, want %q (the cut entry dropped)", got, want)
 	}
 }

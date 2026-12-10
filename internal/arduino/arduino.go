@@ -3,9 +3,7 @@
 package arduino
 
 import (
-	"bufio"
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"path"
@@ -120,20 +118,20 @@ type pkgSpec struct {
 //
 // The read itself is bounded by safeio rather than io.LimitReader: a file
 // past the bound fails with safeio.ErrTooLarge instead of ending the parse at
-// the cutoff. A spec whose last line may have been cut mid-field must not be
-// emitted, so an oversized file yields no package at all.
+// the cutoff. Either way a failed read keeps the fields from complete lines and
+// drops only the last line, which the failure may have cut mid-field; the
+// partial spec comes back alongside the error for the caller to record.
 func parseLibraryProperties(r io.Reader) (*pkgSpec, error) {
 	var spec pkgSpec
-	sc := bufio.NewScanner(safeio.LimitReader(r, maxFileBytes))
-	sc.Buffer(make([]byte, 0, 4096), maxFileBytes)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	sc := safeio.NewLineScanner(safeio.LimitReader(r, maxFileBytes), maxFileBytes)
+	err := safeio.EachCompleteLine(sc, func(line string) {
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+			return
 		}
 		key, value, ok := strings.Cut(line, "=")
 		if !ok {
-			continue
+			return
 		}
 		switch strings.TrimSpace(key) {
 		case "name":
@@ -141,19 +139,11 @@ func parseLibraryProperties(r io.Reader) (*pkgSpec, error) {
 		case "version":
 			spec.version = strings.TrimSpace(value)
 		}
-	}
-	if err := sc.Err(); err != nil {
-		if errors.Is(err, safeio.ErrTooLarge) {
-			return nil, err
-		}
-		// A read error partway through leaves a partial spec that is still
-		// better than none; the caller records the failure and emits it.
-		return &spec, err
-	}
+	})
 	if spec.name == "" {
-		return nil, nil
+		return nil, err
 	}
-	return &spec, nil
+	return &spec, err
 }
 
 // sketchProject mirrors the sketch.yaml fields the parser reads: per-profile

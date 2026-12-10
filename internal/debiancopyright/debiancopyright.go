@@ -3,7 +3,6 @@
 package debiancopyright
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -178,8 +177,7 @@ var commonLicenseToSPDX = map[string]string{
 // probabilistic classifier otherwise looks identical to a copyright that
 // declared nothing).
 func parseDEP5(data []byte) ([]string, error) {
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	sc := safeio.NewLineScanner(bytes.NewReader(data), safeio.MaxLineBytes)
 	seen := make(map[string]bool)
 	var out []string
 	for sc.Scan() {

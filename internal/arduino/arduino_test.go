@@ -136,17 +136,31 @@ func TestParseLibraryProperties(t *testing.T) {
 }
 
 // TestParseLibraryProperties_BoundIsExplicit proves the safeio bound: an input
-// past maxFileBytes fails with ErrTooLarge and yields no spec at all — a
-// version whose line the cutoff fell inside must never reach an SBOM — while a
-// file exactly at the bound still parses in full.
+// past maxFileBytes fails with ErrTooLarge, but the library is kept with every
+// field read from a complete line. Only the line the cutoff fell inside is
+// dropped, so its version can never reach an SBOM as a prefix ("1.2" of
+// "1.2.34"). A file exactly at the bound still parses in full.
 func TestParseLibraryProperties_BoundIsExplicit(t *testing.T) {
 	over := "name=Servo\nversion=1.2.3\n#" + strings.Repeat("x", maxFileBytes)
 	p, err := parseLibraryProperties(strings.NewReader(over))
 	if !errors.Is(err, safeio.ErrTooLarge) {
 		t.Fatalf("oversized input: err = %v, want safeio.ErrTooLarge", err)
 	}
-	if p != nil {
-		t.Fatalf("oversized input: spec = %+v, want none (a cut-off field must not be emitted)", p)
+	if p == nil || p.name != "Servo" || p.version != "1.2.3" {
+		t.Fatalf("oversized input: spec = %+v, want Servo@1.2.3 (fields from complete lines kept)", p)
+	}
+
+	// The cutoff falls inside the version line: the library stays, versionless.
+	head := "name=Servo\n#"
+	tail := "\nversion=1.2.34\n"
+	pad := maxFileBytes - len(head) - len("\nversion=1.2")
+	cut := head + strings.Repeat("x", pad) + tail
+	p, err = parseLibraryProperties(strings.NewReader(cut))
+	if !errors.Is(err, safeio.ErrTooLarge) {
+		t.Fatalf("cut version line: err = %v, want safeio.ErrTooLarge", err)
+	}
+	if p == nil || p.name != "Servo" || p.version != "" {
+		t.Fatalf("cut version line: spec = %+v, want Servo with no version (never the cut prefix)", p)
 	}
 
 	exact := "name=Servo\nversion=1.2.3\n" + strings.Repeat("#", maxFileBytes-len("name=Servo\nversion=1.2.3\n"))
@@ -159,7 +173,7 @@ func TestParseLibraryProperties_BoundIsExplicit(t *testing.T) {
 	}
 }
 
-// errReader yields data once, then fails — a read error partway through a
+// errReader yields data once, then fails: a read error partway through a
 // library.properties, as an abstract FS would report it.
 type errReader struct {
 	data string
@@ -175,10 +189,11 @@ func (r *errReader) Read(p []byte) (int, error) {
 }
 
 // TestParseLibraryProperties_ReadErrorKeepsPartialSpec proves the non-size
-// error path: the fields read before the failure are kept (better than none)
-// and returned alongside the error for the caller to record.
+// error path: fields from complete lines are kept (better than none) and
+// returned alongside the error, while the last line, which the failure may
+// have cut ("version=1.2" of "version=1.2.34"), is dropped.
 func TestParseLibraryProperties_ReadErrorKeepsPartialSpec(t *testing.T) {
-	p, err := parseLibraryProperties(&errReader{data: "name=Servo\n"})
+	p, err := parseLibraryProperties(&errReader{data: "name=Servo\nversion=1.2"})
 	if err == nil {
 		t.Fatal("read error was swallowed")
 	}

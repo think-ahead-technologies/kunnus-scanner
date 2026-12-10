@@ -3,7 +3,6 @@
 package chiselchecksum
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"io/fs"
@@ -84,8 +83,7 @@ func parseDigests(fsys fs.FS, path string) map[string]string {
 	}
 
 	out := make(map[string]string)
-	sc := bufio.NewScanner(bytes.NewReader(raw))
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	sc := safeio.NewLineScanner(bytes.NewReader(raw), safeio.MaxLineBytes)
 	for sc.Scan() {
 		var rec struct {
 			Kind   string `json:"kind"`

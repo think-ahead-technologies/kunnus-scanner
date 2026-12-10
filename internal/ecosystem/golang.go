@@ -3,7 +3,6 @@
 package ecosystem
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -16,6 +15,7 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem/language/golang/vendormodules"
 
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // GoVendorManifest is the path, relative to a scan root, of the manifest a
@@ -62,8 +62,7 @@ func HasGoVendorTree(fsys fs.FS) bool {
 
 func parseGoSum(r io.Reader) (hashes.Map, error) {
 	out := make(hashes.Map)
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner := safeio.NewLineScanner(r, safeio.MaxLineBytes)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") {

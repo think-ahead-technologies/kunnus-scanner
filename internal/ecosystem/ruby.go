@@ -3,7 +3,6 @@
 package ecosystem
 
 import (
-	"bufio"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/think-ahead/kunnus-scanner/internal/graph"
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 var ruby = Ecosystem{
@@ -46,8 +46,7 @@ var gemChecksumLineRe = regexp.MustCompile(`^(\S+) \(([^-)]*)(?:-[^)]*)?\) (.+)$
 // have no CHECKSUMS section and yield an empty map.
 func parseGemfileLockChecksums(r io.Reader) (hashes.Map, error) {
 	out := make(hashes.Map)
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner := safeio.NewLineScanner(r, safeio.MaxLineBytes)
 	inChecksums := false
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -117,8 +116,7 @@ func parseGemfileLockGraph(r io.Reader) (graph.Map, error) {
 	versionByName := make(map[string]string)
 
 	inSpecs := false
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner := safeio.NewLineScanner(r, safeio.MaxLineBytes)
 	for scanner.Scan() {
 		line := strings.TrimRight(scanner.Text(), "\r")
 		if line == "" {

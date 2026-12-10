@@ -3,9 +3,8 @@
 package modustoolbox
 
 import (
-	"bufio"
 	"context"
-	"fmt"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Name is the scalibr plugin name for the ModusToolbox extractor. It is a
@@ -61,13 +62,14 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // git ref, emits one pkg:github package. A malformed or non-github manifest
 // yields no package (and no error): a single bad .mtb must not fail the scan.
 //
-// Running past maxLineBytes without finding a manifest line is the one case
-// that does return an error. It is not a malformed manifest but an unread one —
-// the file was cut off rather than understood — and scalibr surfaces that as a
-// per-plugin status instead of letting it read as "this .mtb declares nothing".
+// Running past maxLineBytes without finding a manifest line is logged with the
+// file's path: it is not a malformed manifest but an unread one, so it must not
+// pass as "this .mtb declares nothing". It is logged rather than returned, the
+// same rule platformio follows for its line bound: a returned error becomes a
+// plugin failure and a non-zero exit, and one oversized .mtb must not fail the
+// scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	sc := bufio.NewScanner(input.Reader)
-	sc.Buffer(make([]byte, 0, 4096), maxLineBytes)
+	sc := safeio.NewLineScanner(input.Reader, maxLineBytes)
 	for sc.Scan() {
 		ref := parseLine(sc.Text())
 		if ref == nil {
@@ -81,7 +83,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 		}}}, nil
 	}
 	if err := sc.Err(); err != nil {
-		return inventory.Inventory{}, fmt.Errorf("read %s: %w", input.Path, err)
+		slog.Warn("modustoolbox manifest truncated; its dependency is missing from the SBOM", "path", input.Path, "err", err)
 	}
 	return inventory.Inventory{}, nil
 }

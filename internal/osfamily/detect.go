@@ -3,7 +3,6 @@
 package osfamily
 
 import (
-	"bufio"
 	"io/fs"
 	"log/slog"
 	"regexp"
@@ -85,7 +84,10 @@ var versionFiles = map[string]string{
 // unless it holds a concrete numeric version, so Debian testing/unstable (whose
 // debian_version is a "codename/sid" string) correctly falls back to VERSION_ID.
 func LinuxOSRelease(fsys fs.FS) (id, version string, ok bool) {
-	kv := parseOSRelease(fsys)
+	kv, err := parseOSRelease(fsys)
+	if err != nil {
+		slog.Warn("etc/os-release truncated; distro detection may be incomplete", "path", osReleasePath, "err", err)
+	}
 	id = kv["ID"]
 	version = kv["VERSION_ID"]
 	if vf, has := versionFiles[id]; has {
@@ -116,9 +118,11 @@ func numericVersionFile(fsys fs.FS, name string) (string, bool) {
 
 // parseOSReleaseIDs returns every ID and ID_LIKE value in etc/os-release.
 // Missing file or read errors yield nil — callers treat "no IDs" identically to
-// "file absent", which matches the fallback contract.
+// "file absent", which matches the fallback contract. A truncated read is not
+// logged here: LinuxOSRelease reads the same file and reports it, so the
+// warning appears once per scan rather than once per caller.
 func parseOSReleaseIDs(fsys fs.FS) []string {
-	kv := parseOSRelease(fsys)
+	kv, _ := parseOSRelease(fsys)
 	var ids []string
 	if id := kv["ID"]; id != "" {
 		ids = append(ids, id)
@@ -135,6 +139,9 @@ func parseOSReleaseIDs(fsys fs.FS) []string {
 // declares no distro", the same answer a distroless image gives.
 const maxOSReleaseLineBytes = 1 << 20
 
+// osReleasePath is the os-release file every caller reads, relative to the scan root.
+const osReleasePath = "etc/os-release"
+
 // parseOSRelease parses etc/os-release from fsys into its key/value pairs, with
 // surrounding quotes stripped from values. Returns nil when the file is absent.
 //
@@ -144,36 +151,29 @@ const maxOSReleaseLineBytes = 1 << 20
 // refused instead of blocking or streaming forever.
 //
 // A line past maxOSReleaseLineBytes ends the parse: the pairs read so far are
-// still returned (partial detection beats none), and the truncation is logged
-// rather than passed off as a complete read — neither caller has an error slot,
-// and the path is fixed, so nothing is lost by reporting it here.
-func parseOSRelease(fsys fs.FS) map[string]string {
-	f, err := safeio.Open(fsys, "etc/os-release")
+// still returned (partial detection beats none) together with the error, so the
+// caller can report the truncation instead of passing it off as a complete read.
+func parseOSRelease(fsys fs.FS) (map[string]string, error) {
+	f, err := safeio.Open(fsys, osReleasePath)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer func() { _ = f.Close() }()
 
 	out := make(map[string]string)
-	scanner := bufio.NewScanner(safeio.LimitReader(f, safeio.MaxManifestBytes))
-	scanner.Buffer(make([]byte, 0, 64*1024), maxOSReleaseLineBytes)
-	defer func() {
-		if err := scanner.Err(); err != nil {
-			slog.Warn("etc/os-release truncated; distro detection may be incomplete", "err", err)
-		}
-	}()
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+	sc := safeio.NewLineScanner(safeio.LimitReader(f, safeio.MaxManifestBytes), maxOSReleaseLineBytes)
+	err = safeio.EachCompleteLine(sc, func(line string) {
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+			return
 		}
 		k, v, ok := strings.Cut(line, "=")
 		if !ok {
-			continue
+			return
 		}
 		out[strings.TrimSpace(k)] = parseOSReleaseValue(v)
-	}
-	return out
+	})
+	return out, err
 }
 
 func parseOSReleaseValue(v string) string {
