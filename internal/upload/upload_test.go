@@ -1,5 +1,5 @@
 // ABOUTME: Tests for upload.Do against local httptest servers. Real HTTP, no mocks.
-// ABOUTME: Pins the Kunnus API multipart contract, pre-upload validation and error paths.
+// ABOUTME: Pins the Kunnus API multipart contract, HTTPS/redirect policy, timeouts and error paths.
 package upload
 
 import (
@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -362,6 +363,11 @@ func TestDo_RejectedBeforeAnyRequest(t *testing.T) {
 			opts:    Options{URL: srv.URL, APIKey: "k", File: fixture(t, "kunnus-no-version.cdx.json")},
 			wantErr: ErrNoVersion,
 		},
+		{
+			name:    "plain http to a remote host",
+			opts:    Options{URL: "http://app.kunnus.example/api/sboms/upload", APIKey: "k", File: valid},
+			wantErr: ErrInsecureURL,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -396,6 +402,74 @@ func TestDo_RejectsOversizedFile(t *testing.T) {
 	}
 }
 
+func TestCheckURL(t *testing.T) {
+	tests := []struct {
+		raw      string
+		insecure bool
+		wantErr  bool
+	}{
+		{raw: "https://app.kunnus.tech/api/sboms/upload"},
+		{raw: "https://127.0.0.1:8443/upload"},
+		// Plain http is accepted on loopback only (localhost, 127.0.0.0/8,
+		// ::1): the request never leaves the machine, so local testing needs
+		// no --insecure-http. Every plain-http host further down is
+		// off-loopback and must be refused unless insecure is set.
+		{raw: "http://127.0.0.1:8080/upload"},
+		{raw: "http://localhost:8080/upload"},
+		{raw: "http://[::1]:8080/upload"},
+		{raw: "http://127.8.9.10/upload"},
+		{raw: "HTTPS://APP.KUNNUS.TECH/api/sboms/upload"},
+		{raw: "http://app.kunnus.tech/api/sboms/upload", wantErr: true},
+		{raw: "http://localhost.evil.example/upload", wantErr: true},
+		{raw: "http://10.0.0.5/upload", wantErr: true},
+		{raw: "http://app.kunnus.tech/api/sboms/upload", insecure: true},
+		{raw: "ftp://app.kunnus.tech/upload", wantErr: true},
+		{raw: "ftp://app.kunnus.tech/upload", insecure: true, wantErr: true},
+		{raw: "file:///etc/passwd", wantErr: true},
+		{raw: "https:///no-host", wantErr: true},
+		{raw: "app.kunnus.tech/api/sboms/upload", wantErr: true},
+		{raw: "://bad", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.raw, func(t *testing.T) {
+			_, err := checkURL(tt.raw, tt.insecure)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("checkURL(%q, insecure=%v) err = %v, wantErr %v", tt.raw, tt.insecure, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestIsInsecure(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"https://app.kunnus.tech/x": false,
+		"http://127.0.0.1:1/x":      false,
+		"http://app.kunnus.tech/x":  true,
+	} {
+		if got := IsInsecure(raw); got != want {
+			t.Errorf("IsInsecure(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestDo_HTTPS(t *testing.T) {
+	c := &capturedRequest{}
+	srv := httptest.NewTLSServer(captureHandler(t, c, http.StatusCreated, `{"isNew":true}`))
+	t.Cleanup(srv.Close)
+
+	if _, err := Do(context.Background(), Options{
+		URL:    srv.URL,
+		APIKey: "k",
+		File:   writeSBOM(t, cdxWithVersion("1.0.0")),
+		Client: srv.Client(), // trusts the test server's self-signed certificate
+	}); err != nil {
+		t.Fatalf("Do over https: %v", err)
+	}
+	if c.auth != "Bearer k" {
+		t.Errorf("Authorization = %q", c.auth)
+	}
+}
+
 func TestDo_DeduplicatedUploadIsSuccess(t *testing.T) {
 	// 200 + isNew:false is the backend's "already have this exact SBOM".
 	srv, _ := newCaptureServer(t, http.StatusOK, `{"isNew":false}`)
@@ -405,6 +479,82 @@ func TestDo_DeduplicatedUploadIsSuccess(t *testing.T) {
 	}
 	if string(body) != `{"isNew":false}` {
 		t.Errorf("body = %q", body)
+	}
+}
+
+func TestDo_RedirectToOtherHostRefused(t *testing.T) {
+	// Go strips Authorization on a redirect to a different *domain*, but it
+	// compares hostnames without the port and keeps the header for
+	// subdomains — 127.0.0.1:A → 127.0.0.1:B would carry the key along. The
+	// client therefore refuses any redirect that leaves the original
+	// scheme+host+port, and the other host never sees a request.
+	other, otherCap := newCaptureServer(t, http.StatusCreated, "{}")
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/api/sboms/upload", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(origin.Close)
+
+	_, err := Do(context.Background(), Options{URL: origin.URL, APIKey: "must-not-travel", File: writeSBOM(t, cdxWithVersion("1.0.0"))})
+	if !errors.Is(err, ErrRedirect) {
+		t.Fatalf("err = %v, want ErrRedirect", err)
+	}
+	if n := otherCap.hits.Load(); n != 0 {
+		t.Errorf("redirect target received %d requests, want 0", n)
+	}
+}
+
+func TestDo_SameOriginRedirectFollowed(t *testing.T) {
+	// A 307/308 within the same origin (path normalisation behind a proxy)
+	// is followed with the body and Authorization intact.
+	c := &capturedRequest{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/old", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/new", http.StatusPermanentRedirect)
+	})
+	mux.HandleFunc("/new", captureHandler(t, c, http.StatusCreated, "{}"))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	if _, err := Do(context.Background(), Options{URL: srv.URL + "/old", APIKey: "k", File: writeSBOM(t, cdxWithVersion("1.0.0"))}); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if c.auth != "Bearer k" {
+		t.Errorf("Authorization after same-origin redirect = %q", c.auth)
+	}
+	if _, ok := c.field("file"); !ok {
+		t.Error("file part lost across the redirect")
+	}
+}
+
+func TestCheckRedirect(t *testing.T) {
+	mustReq := func(raw string) *http.Request {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &http.Request{URL: u}
+	}
+	via := []*http.Request{mustReq("https://app.kunnus.tech/api/sboms/upload")}
+	tests := map[string]bool{ // target → want error
+		"https://app.kunnus.tech/api/sboms/upload/":    false,
+		"http://app.kunnus.tech/api/sboms/upload":      true, // downgrade, same host
+		"https://app.kunnus.tech:8443/api/sboms":       true, // other port
+		"https://evil.app.kunnus.tech/api/sboms":       true, // subdomain: Go would keep the header
+		"https://attacker.example/api/sboms/upload":    true,
+		"https://APP.KUNNUS.TECH/api/sboms/upload/new": false,
+	}
+	for target, wantErr := range tests {
+		err := checkRedirect(mustReq(target), via)
+		if (err != nil) != wantErr {
+			t.Errorf("checkRedirect(%s) err = %v, wantErr %v", target, err, wantErr)
+		}
+	}
+	long := make([]*http.Request, maxRedirects)
+	for i := range long {
+		long[i] = via[0]
+	}
+	if err := checkRedirect(mustReq("https://app.kunnus.tech/x"), long); err == nil {
+		t.Error("want error after maxRedirects hops")
 	}
 }
 
@@ -516,5 +666,104 @@ func TestDo_RespectsContextDeadline(t *testing.T) {
 	// when the full suite runs many CPU-heavy packages in parallel.
 	if elapsed := time.Since(start); elapsed >= 5*time.Second {
 		t.Errorf("Do took %v; the 50ms ctx deadline should have cut it off", elapsed)
+	}
+}
+
+func TestDo_TimeoutAppliesWithoutCallerDeadline(t *testing.T) {
+	// A caller passing context.Background() must still not hang forever on a
+	// stalled server: Options.Timeout (DefaultTimeout when zero) bounds the call.
+	srv := blockingServer(t)
+
+	start := time.Now()
+	_, err := Do(context.Background(), Options{
+		URL:     srv.URL,
+		APIKey:  "k",
+		File:    writeSBOM(t, cdxWithVersion("1.0.0")),
+		Timeout: 50 * time.Millisecond,
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("want errors.Is(err, context.DeadlineExceeded), got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= 5*time.Second {
+		t.Errorf("Do took %v; the 50ms timeout should have cut it off", elapsed)
+	}
+}
+
+func TestDefaultTimeoutIsBounded(t *testing.T) {
+	if DefaultTimeout <= 0 || DefaultTimeout > 10*time.Minute {
+		t.Errorf("DefaultTimeout = %v, want a positive bound of at most 10m", DefaultTimeout)
+	}
+}
+
+func TestDo_UsesCallerClientWithoutMutatingIt(t *testing.T) {
+	// Do applies its redirect policy to a copy; the caller's client is left
+	// as it was handed over.
+	srv, _ := newCaptureServer(t, http.StatusCreated, "{}")
+	client := &http.Client{}
+	if _, err := Do(context.Background(), Options{URL: srv.URL, APIKey: "k", File: writeSBOM(t, cdxWithVersion("1.0.0")), Client: client}); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if client.CheckRedirect != nil {
+		t.Error("Do mutated the caller's http.Client")
+	}
+}
+
+func TestProxyForUpload_BypassesLoopback(t *testing.T) {
+	// A loopback destination must never be proxied, whatever the environment:
+	// a plain-http upload to 127.0.0.1/::1/localhost carries the API key and
+	// must stay on the machine.
+	for _, raw := range []string{
+		"http://127.0.0.1:8080/upload",
+		"http://localhost:8080/upload",
+		"http://[::1]:8080/upload",
+		"http://127.8.9.10/upload",
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := proxyForUpload(&http.Request{URL: u})
+		if got != nil || err != nil {
+			t.Errorf("proxyForUpload(%s) = %v, %v; want nil, nil", raw, got, err)
+		}
+	}
+	// Non-loopback destinations delegate to the environment proxy config.
+	u, _ := url.Parse("http://app.kunnus.tech/upload")
+	want, wantErr := http.ProxyFromEnvironment(&http.Request{URL: u})
+	got, gotErr := proxyForUpload(&http.Request{URL: u})
+	if (got == nil) != (want == nil) || (gotErr == nil) != (wantErr == nil) {
+		t.Errorf("proxyForUpload(non-loopback) = %v, %v; want same as ProxyFromEnvironment = %v, %v", got, gotErr, want, wantErr)
+	}
+}
+
+func TestDo_LoopbackHTTPNeverProxied(t *testing.T) {
+	// Even a caller-supplied fixed proxy (http.ProxyURL proxies loopback IPs,
+	// unlike ProxyFromEnvironment) must not see a loopback upload.
+	var proxyHits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(proxy.Close)
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, c := newCaptureServer(t, http.StatusCreated, "{}")
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	if _, err := Do(context.Background(), Options{
+		URL:    srv.URL, // http://127.0.0.1:<port>
+		APIKey: "must-not-leak",
+		File:   writeSBOM(t, cdxWithVersion("1.0.0")),
+		Client: client,
+	}); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if n := proxyHits.Load(); n != 0 {
+		t.Errorf("loopback upload hit the proxy %d times, want 0", n)
+	}
+	if c.auth != "Bearer must-not-leak" {
+		t.Errorf("Authorization = %q", c.auth)
 	}
 }

@@ -1,5 +1,5 @@
 // ABOUTME: Uploads an SBOM file to the Kunnus platform (POST /api/sboms/upload, multipart/form-data).
-// ABOUTME: Validates the SBOM file and the ids before any network I/O.
+// ABOUTME: Validates file, ids and endpoint before any network I/O; HTTPS-only, bounded, same-origin redirects.
 package upload
 
 import (
@@ -10,12 +10,15 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -25,6 +28,11 @@ const DefaultURL = "https://app.kunnus.tech/api/sboms/upload"
 
 // DefaultSource is the `source` value sent when the caller names none.
 const DefaultSource = "api"
+
+// DefaultTimeout bounds a whole upload (connect, TLS, request, response) when
+// the caller sets no Options.Timeout. The caller's context deadline still
+// applies; whichever is earlier wins.
+const DefaultTimeout = 5 * time.Minute
 
 // MaxResponseBytes caps how much of the server response body we read into
 // memory. A well-behaved Kunnus API returns small JSON envelopes; this cap
@@ -36,6 +44,9 @@ const MaxResponseBytes int64 = 1 << 20 // 1 MiB
 // 55 MiB; refusing larger files locally saves uploading bytes the server will
 // reject, and bounds the memory the pre-upload check and request body use.
 const MaxSBOMBytes int64 = 50 << 20 // 50 MiB
+
+// maxRedirects bounds the same-origin redirect chain Do will follow.
+const maxRedirects = 5
 
 // sources mirrors the backend's SbomSource enum (kunnus-backend-rs,
 // crates/kunnus-entities/src/component_sbom_versions.rs). The backend drops
@@ -52,6 +63,8 @@ var (
 	ErrInvalidSource  = errors.New("invalid source")
 	ErrNoVersion      = errors.New("no version given and the SBOM does not state one")
 	ErrTooLarge       = errors.New("sbom file too large")
+	ErrInsecureURL    = errors.New("refusing to send the API key over plain http")
+	ErrRedirect       = errors.New("refusing redirect")
 )
 
 // StatusError is a non-2xx response from the platform. It carries the
@@ -86,6 +99,12 @@ type Options struct {
 	// Source labels how the SBOM reached the platform; empty means DefaultSource.
 	Source string
 	File   string
+	// AllowInsecureHTTP permits a plain-http URL to a non-loopback host.
+	AllowInsecureHTTP bool
+	// Timeout bounds the whole upload; zero means DefaultTimeout.
+	Timeout time.Duration
+	// Client is used for the request (with Do's redirect policy applied to a
+	// copy); nil means a fresh default client.
 	Client *http.Client
 }
 
@@ -103,12 +122,9 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 	if opts.URL == "" {
 		opts.URL = DefaultURL
 	}
-	if opts.Client == nil {
-		// No timeout on the default client: the request already carries the
-		// caller's context, and a fixed Client.Timeout would override any
-		// deadline the caller chose. Callers wanting an absolute cap should
-		// supply their own *http.Client or a context.WithTimeout.
-		opts.Client = &http.Client{}
+	endpoint, err := checkURL(opts.URL, opts.AllowInsecureHTTP)
+	if err != nil {
+		return nil, err
 	}
 	if err := validatePlatformIDs(opts.ComponentID, opts.ProductID); err != nil {
 		return nil, err
@@ -141,12 +157,27 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 		return nil, fmt.Errorf("%w: pass --component-version (KUNNUS_COMPONENT_VERSION), or generate the SBOM with it so metadata.component.version is set", ErrNoVersion)
 	}
 
-	req, err := newUploadRequest(ctx, opts.URL, opts.APIKey, filepath.Base(opts.File), data, version, source, fields)
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = DefaultTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	req, err := newUploadRequest(ctx, endpoint.String(), opts.APIKey, filepath.Base(opts.File), data, version, source, fields)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := opts.Client.Do(req)
+	client := &http.Client{}
+	if opts.Client != nil {
+		c := *opts.Client
+		client = &c
+	}
+	client.CheckRedirect = checkRedirect
+	client.Transport = uploadTransport(client.Transport)
+
+	resp, err := client.Do(req)
 	if err != nil {
 		// *url.Error names the URL but never headers, so the key stays out.
 		return nil, fmt.Errorf("post sbom: %w", err)
@@ -167,6 +198,94 @@ func Do(ctx context.Context, opts Options) ([]byte, error) {
 		return respBody, &StatusError{StatusCode: resp.StatusCode, Status: resp.Status, Code: errorCode(respBody)}
 	}
 	return respBody, nil
+}
+
+// IsInsecure reports whether raw is a plain-http URL to a non-loopback host —
+// one Do only accepts with AllowInsecureHTTP, and that callers should warn about.
+func IsInsecure(raw string) bool {
+	_, err := checkURL(raw, false)
+	return errors.Is(err, ErrInsecureURL)
+}
+
+// checkURL parses the endpoint and enforces the transport policy: https
+// always; plain http only to a loopback host (local testing) or when the
+// caller explicitly allows it. Any other scheme is refused.
+func checkURL(raw string, allowInsecure bool) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid upload url: %w", err)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return nil, errors.New("invalid upload url: want an absolute https:// URL")
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return u, nil
+	case "http":
+		if allowInsecure || isLoopback(u.Hostname()) {
+			return u, nil
+		}
+		return nil, fmt.Errorf("%w to %s: use https, or pass --insecure-http if you really mean it", ErrInsecureURL, u.Host)
+	default:
+		return nil, fmt.Errorf("invalid upload url scheme %q: want https", u.Scheme)
+	}
+}
+
+func isLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// uploadTransport returns a copy of base (defaulting to DefaultTransport)
+// whose Proxy never routes a loopback destination through a remote proxy. A
+// plain-http upload to 127.0.0.1/::1/localhost must stay on the machine even
+// when the caller's client carries a fixed proxy (http.ProxyURL), which —
+// unlike ProxyFromEnvironment — proxies loopback IPs too, and would carry
+// the API key in cleartext to a third party.
+func uploadTransport(base http.RoundTripper) http.RoundTripper {
+	switch t := base.(type) {
+	case nil:
+		c := http.DefaultTransport.(*http.Transport).Clone()
+		c.Proxy = proxyForUpload
+		return c
+	case *http.Transport:
+		if t == nil {
+			t = http.DefaultTransport.(*http.Transport)
+		}
+		c := t.Clone()
+		c.Proxy = proxyForUpload
+		return c
+	default:
+		return base // custom RoundTripper: the caller owns its proxy policy
+	}
+}
+
+// proxyForUpload serves loopback destinations directly and delegates
+// everything else to the environment proxy configuration.
+func proxyForUpload(req *http.Request) (*url.URL, error) {
+	if isLoopback(req.URL.Hostname()) {
+		return nil, nil // a loopback request never leaves the machine
+	}
+	return http.ProxyFromEnvironment(req)
+}
+
+// checkRedirect follows a redirect only within the original origin (scheme,
+// host and port all unchanged). Go itself drops Authorization only when the
+// hostname leaves the original domain — it keeps it for subdomains and
+// ignores the port — and it would happily follow an https→http downgrade on
+// the same host. Neither is acceptable for a request carrying the API key.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("%w: stopped after %d redirects", ErrRedirect, maxRedirects)
+	}
+	orig := via[0].URL
+	if !strings.EqualFold(req.URL.Scheme, orig.Scheme) || !strings.EqualFold(req.URL.Host, orig.Host) {
+		return fmt.Errorf("%w from %s://%s to %s://%s", ErrRedirect, orig.Scheme, orig.Host, req.URL.Scheme, req.URL.Host)
+	}
+	return nil
 }
 
 // validatePlatformIDs checks the optional platform ids: at most one may be

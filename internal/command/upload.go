@@ -30,7 +30,7 @@ func uploadCmd() *cli.Command {
 				Name:    "url",
 				Value:   upload.DefaultURL,
 				Sources: cli.EnvVars("KUNNUS_UPLOAD_URL"),
-				Usage:   "upload endpoint",
+				Usage:   "upload endpoint (https only, unless the host is loopback or --insecure-http is set)",
 			},
 			&cli.StringFlag{
 				Name:     "api-key",
@@ -59,6 +59,16 @@ func uploadCmd() *cli.Command {
 				Usage: "how the SBOM reached the platform: " + strings.Join(upload.Sources(), " | ") +
 					" (default: detected from the CI system, else " + upload.DefaultSource + ")",
 			},
+			&cli.DurationFlag{
+				Name:    "timeout",
+				Value:   upload.DefaultTimeout,
+				Sources: cli.EnvVars("KUNNUS_UPLOAD_TIMEOUT"),
+				Usage:   "abort the upload after this long",
+			},
+			&cli.BoolFlag{
+				Name:  "insecure-http",
+				Usage: "allow a plain-http --url to a non-loopback host (sends the API key unencrypted)",
+			},
 		},
 		Action: runUpload,
 	}
@@ -72,19 +82,32 @@ func runUpload(ctx context.Context, cmd *cli.Command) error {
 	if cmd.NArg() > 1 {
 		return fmt.Errorf("upload takes one sbom file, got %d arguments", cmd.NArg())
 	}
+	timeout := cmd.Duration("timeout")
+	if timeout <= 0 {
+		return fmt.Errorf("--timeout must be positive, got %s", timeout)
+	}
+
+	endpoint := cmd.String("url")
+	insecure := cmd.Bool("insecure-http")
+	if insecure && upload.IsInsecure(endpoint) {
+		slog.Warn("INSECURE: --insecure-http is set; the API key and SBOM are sent unencrypted over plain http", "url", endpoint)
+	}
+
 	source := cmd.String("source")
 	if source == "" {
 		source = detectUploadSource(os.Getenv)
 	}
 
 	body, err := upload.Do(ctx, upload.Options{
-		URL:         cmd.String("url"),
-		APIKey:      cmd.String("api-key"),
-		ComponentID: cmd.String("component-id"),
-		ProductID:   cmd.String("product-id"),
-		Version:     cmd.String("component-version"),
-		Source:      source,
-		File:        file,
+		URL:               endpoint,
+		APIKey:            cmd.String("api-key"),
+		ComponentID:       cmd.String("component-id"),
+		ProductID:         cmd.String("product-id"),
+		Version:           cmd.String("component-version"),
+		Source:            source,
+		File:              file,
+		AllowInsecureHTTP: insecure,
+		Timeout:           timeout,
 	})
 	if err != nil {
 		// The error chain stays terse to avoid leaking the server's response

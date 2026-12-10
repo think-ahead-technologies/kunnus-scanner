@@ -158,7 +158,9 @@ Upload a CycloneDX or SPDX JSON SBOM to the kunnus platform
 | `--product-id` | `KUNNUS_PRODUCT_ID` | | Platform product UUID to file the SBOM under. Mutually exclusive with `--component-id` |
 | `--component-version` | `KUNNUS_COMPONENT_VERSION` | from the SBOM | Version the SBOM describes. Defaults to CycloneDX `metadata.component.version`, or the version of the package an SPDX document `DESCRIBES` |
 | `--source` | `KUNNUS_UPLOAD_SOURCE` | detected | How the SBOM reached the platform: `manual_upload` \| `api` \| `github_action` \| `gitlab_ci` \| `jenkins` \| `other_ci`. When unset, it is detected from the CI system: `GITHUB_ACTIONS=true` → `github_action`, `GITLAB_CI=true` → `gitlab_ci`, `JENKINS_URL` set → `jenkins`, `CI` set → `other_ci`, otherwise `api`. In a container, pass the variable through (`docker run -e GITHUB_ACTIONS …`) |
+| `--timeout` | `KUNNUS_UPLOAD_TIMEOUT` | `5m` | Abort the upload after this long (Go duration, e.g. `90s`) |
 | `--url` | `KUNNUS_UPLOAD_URL` | `https://app.kunnus.tech/api/sboms/upload` | Upload endpoint |
+| `--insecure-http` | | off | Allow a plain-`http` `--url` to a non-loopback host. Sends the key unencrypted; kunnus warns on every use |
 
 ```shell
 export KUNNUS_API_KEY=...   # never on the command line
@@ -184,12 +186,18 @@ SBOM file (field `file`, original file name), `version`, `source`, and
 Nothing about the host, user or environment is added: source detection reads
 the CI variables above, but only the resulting label is sent.
 
+**Transport.** HTTPS only: a plain-`http` URL is refused unless the host is
+loopback (`localhost`, `127.0.0.0/8`, `::1` — for local testing) or
+`--insecure-http` is set. Redirects are followed only within the same scheme,
+host and port, so the key never follows a redirect elsewhere or onto plain
+http. The response body read is capped at 1 MiB.
+
 **Exit codes.**
 
 | Code | Meaning |
 |---|---|
 | 0 | Uploaded. The platform answered `201` (new SBOM) or `200` (it already had this exact SBOM — `"isNew": false`) |
-| 1 | Local validation failed (nothing sent), the request failed, or the platform answered with an error status |
+| 1 | Local validation failed (nothing sent), the request failed or timed out, or the platform answered with an error status |
 
 On an error status, stderr carries the HTTP status and the platform's error
 code when it sends one (e.g. `upload failed: 422 Unprocessable Entity
