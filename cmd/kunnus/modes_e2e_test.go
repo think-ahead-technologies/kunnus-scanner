@@ -1,6 +1,5 @@
-// ABOUTME: Binary e2e for container mode's operational guarantees: deterministic
-// ABOUTME: image-blob cleanup, https-only registry pulls, and a tarball root component
-// ABOUTME: named by base name only (no local path).
+// ABOUTME: Binary e2e for os and container mode: language components in OS
+// ABOUTME: SBOMs, os-release and tarball root component naming, deterministic image-blob cleanup, and https-only registry pulls.
 package main_test
 
 import (
@@ -12,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +36,113 @@ func runKunnusEnv(t *testing.T, env []string, args ...string) (stdout, stderr st
 	cmd.Stderr = &errBuf
 	err = cmd.Run()
 	return out.String(), errBuf.String(), err
+}
+
+// buildLinuxGoBinary compiles a tiny standalone Go program for linux/amd64 and
+// returns its bytes. Built from source in the test rather than checked in, so
+// the fixture is a genuine Go binary carrying real build info.
+func buildLinuxGoBinary(t *testing.T) []byte {
+	t.Helper()
+	src := t.TempDir()
+	writeFile(t, filepath.Join(src, "go.mod"), "module example.com/kunnushello\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(src, "main.go"), "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"hello\") }\n")
+	out := filepath.Join(t.TempDir(), "hello")
+	cmd := exec.Command("go", "build", "-trimpath", "-o", out, ".")
+	cmd.Dir = src
+	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0", "GOWORK=off", "GOFLAGS=")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build Go fixture binary: %v\n%s", err, b)
+	}
+	data, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// TestCLI_SBOM_OS_GoBinaryAndOSReleaseRoot: a Go binary installed outside the
+// package manager (usr/local/bin) must appear in the OS SBOM by default,
+// without --enable go/binary; running only package-DB extractors would
+// silently miss it with exit 0. It also covers the root operating-system
+// component: the distro from etc/os-release (alpine@3.18.4), not the scan
+// directory name.
+func TestCLI_SBOM_OS_GoBinaryAndOSReleaseRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scanroot")
+	alpine := filepath.Join(moduleRoot(t), "testdata", "osfamilies", "alpine")
+	copyFixture(t, filepath.Join(alpine, "etc", "os-release"), filepath.Join(root, "etc", "os-release"))
+	copyFixture(t, filepath.Join(alpine, "lib", "apk", "db", "installed"), filepath.Join(root, "lib", "apk", "db", "installed"))
+	// scalibr picks executables by the x bit, which Windows file modes never
+	// carry; there it relies on the extension, as for any real .exe.
+	binName := "kunnushello"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	bin := filepath.Join(root, "usr", "local", "bin", binName)
+	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bin, buildLinuxGoBinary(t), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	outPath := filepath.Join(t.TempDir(), "sbom.json")
+	stdout, stderr, err := runKunnus(t, "sbom", "os", "--target-os", "linux", "--output", outPath, root)
+	if err != nil {
+		t.Fatalf("sbom os failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatalf("read sbom: %v", err)
+	}
+	var doc struct {
+		Metadata struct {
+			Component struct {
+				Type    string `json:"type"`
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"component"`
+		} `json:"metadata"`
+		Components []struct {
+			PURL string `json:"purl"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("sbom is not valid JSON: %v", err)
+	}
+
+	var golang []string
+	apk := false
+	for _, c := range doc.Components {
+		if strings.HasPrefix(c.PURL, "pkg:golang/") {
+			golang = append(golang, c.PURL)
+		}
+		if strings.HasPrefix(c.PURL, "pkg:apk/") {
+			apk = true
+		}
+	}
+	if !hasPrefix(golang, "pkg:golang/example.com/kunnushello") {
+		t.Errorf("Go binary's main module missing from OS SBOM; pkg:golang components: %v", golang)
+	}
+	if !hasPrefix(golang, "pkg:golang/go@") {
+		t.Errorf("Go binary toolchain (stdlib) component missing from OS SBOM; pkg:golang components: %v", golang)
+	}
+	if !apk {
+		t.Error("apk packages missing: language extractors must add to the OS set, not replace it")
+	}
+
+	c := doc.Metadata.Component
+	if c.Type != "operating-system" || c.Name != "alpine" || c.Version != "3.18.4" {
+		t.Errorf("root component = %s %q@%q, want operating-system alpine@3.18.4 (from os-release, not the dir name)", c.Type, c.Name, c.Version)
+	}
+}
+
+func hasPrefix(list []string, prefix string) bool {
+	for _, s := range list {
+		if strings.HasPrefix(s, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // tempDirEnv points the child's os.TempDir at dir on every OS (TMPDIR on
@@ -217,9 +324,9 @@ func assertFixtureSBOM(t *testing.T, outPath string) {
 	}
 }
 
-// TestCLI_SBOM_Container_TarballRootNameIsBaseName guards audit finding A1-18
-// for container mode: the root component of a tarball scan must not carry the
-// local path the operator typed (which leaks directory layout and user names).
+// TestCLI_SBOM_Container_TarballRootNameIsBaseName: the root component of a
+// tarball scan must not carry the local path the operator typed (which leaks
+// directory layout and user names).
 func TestCLI_SBOM_Container_TarballRootNameIsBaseName(t *testing.T) {
 	tarPath := writeImageTarball(t, layerFromFiles(t, map[string]string{
 		"etc/os-release": "ID=alpine\nVERSION_ID=3.18.4\n",

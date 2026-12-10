@@ -13,6 +13,7 @@ import (
 	"github.com/google/osv-scalibr/plugin"
 
 	"github.com/think-ahead/kunnus-scanner/internal/bom"
+	"github.com/think-ahead/kunnus-scanner/internal/ecosystem"
 	"github.com/think-ahead/kunnus-scanner/internal/mode"
 )
 
@@ -135,19 +136,140 @@ func TestPlan_AutoDetectMatchesHost(t *testing.T) {
 
 func TestPlan_DisableOverrideTrimsPluginSet(t *testing.T) {
 	root := t.TempDir()
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{
-		TargetOS:       "linux",
-		DisablePlugins: []string{"os/dpkg", "os/rpm", "os/apk", "os/pacman", "os/portage", "os/nix", "os/flatpak", "os/snap", "os/cos", "os/chisel", "os/kernel/module", "os/kernel/vmlinuz"},
-	})
-	// Disabling everything should produce the "no extractors selected" error.
-	if err == nil {
+	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	// Disable every plugin the default plan selected; that must produce the
+	// "no extractors selected" error. Derived from the plan itself so the
+	// test cannot go stale when the default set changes.
+	all := make([]string, 0, len(plan.Config.Plugins))
+	for _, p := range plan.Config.Plugins {
+		all = append(all, p.Name())
+	}
+	if _, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux", DisablePlugins: all}); err == nil {
 		t.Fatalf("expected error when all plugins disabled, got plan with %d plugins", len(plan.Config.Plugins))
 	}
 }
 
-// TestPlan_LinuxRootComponentFromOSRelease guards audit finding A1-18: the
-// root operating-system component is the distro the root declares, not the
-// name of whatever directory it was extracted to.
+// installedLanguagePluginNames is every ecosystem's installed-state extractor
+// (ecosystem.AllInstalledPlugins) except dotnet/pe, which the per-case wantPE
+// check covers — the set container mode also runs. Derived from the registry
+// so a plugin added there is checked automatically.
+var installedLanguagePluginNames = func() []string {
+	var names []string
+	for _, n := range ecosystem.AllInstalledPlugins() {
+		if n != "dotnet/pe" {
+			names = append(names, n)
+		}
+	}
+	return names
+}()
+
+func pluginNames(plan *mode.Plan) map[string]bool {
+	names := make(map[string]bool)
+	for _, p := range plan.Config.Plugins {
+		names[p.Name()] = true
+	}
+	return names
+}
+
+// TestPlan_IncludesInstalledLanguageExtractors: an OS scan must see software
+// installed outside the package manager (Go/Rust binaries, JARs, Python/npm/
+// Ruby packages, .NET assemblies), on every target OS whose capabilities let
+// the extractor run — both with a detected distro and on the no-distro
+// fallback.
+func TestPlan_IncludesInstalledLanguageExtractors(t *testing.T) {
+	dpkgRoot := t.TempDir()
+	writeFile(t, filepath.Join(dpkgRoot, "var", "lib", "dpkg", "status"), "")
+
+	cases := []struct {
+		name       string
+		root       string
+		targetOS   string
+		wantPE     bool
+		wantAlsoOS string
+	}{
+		{"linux detected distro", dpkgRoot, "linux", false, "os/dpkg"},
+		{"linux no distro", t.TempDir(), "linux", false, "os/apk"},
+		{"windows", t.TempDir(), "windows", true, "os/chocolatey"},
+		{"mac", t.TempDir(), "mac", false, "os/homebrew"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan, err := New().Plan(context.Background(), tc.root, mode.Overrides{TargetOS: tc.targetOS})
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			names := pluginNames(plan)
+			for _, want := range installedLanguagePluginNames {
+				if !names[want] {
+					t.Errorf("%s: installed-language extractor %q missing from OS plan", tc.targetOS, want)
+				}
+			}
+			if !names[tc.wantAlsoOS] {
+				t.Errorf("%s: OS extractor %q missing — language extractors must add to, not replace, the OS set", tc.targetOS, tc.wantAlsoOS)
+			}
+			// dotnet/pe reads Windows PE assemblies and declares itself
+			// Windows-only: capability filtering keeps it to Windows targets.
+			if names["dotnet/pe"] != tc.wantPE {
+				t.Errorf("%s: dotnet/pe present = %v, want %v", tc.targetOS, names["dotnet/pe"], tc.wantPE)
+			}
+		})
+	}
+}
+
+func TestPlan_DisableLanguageExtractor(t *testing.T) {
+	plan, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{
+		TargetOS:       "linux",
+		DisablePlugins: []string{"go/binary"},
+	})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if pluginNames(plan)["go/binary"] {
+		t.Error("go/binary must be removed when disabled via overrides")
+	}
+}
+
+func TestPseudoFSDirs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// A Windows drive root has ordinary proc/sys/dev directories that may
+		// hold installed software, so it is walked in full.
+		if got := pseudoFSDirs(`C:\`); got != nil {
+			t.Errorf(`pseudoFSDirs("C:\") = %v, want nil for a Windows drive root`, got)
+		}
+	} else {
+		got := pseudoFSDirs("/")
+		want := []string{"/proc", "/sys", "/dev"}
+		if len(got) != len(want) {
+			t.Fatalf("pseudoFSDirs(%q) = %v, want %v", "/", got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("pseudoFSDirs(%q)[%d] = %q, want %q", "/", i, got[i], want[i])
+			}
+		}
+	}
+
+	// An extracted firmware / chroot root is scanned in full: its proc/, sys/
+	// and dev/ are ordinary directories, not live pseudo-filesystems.
+	root := t.TempDir()
+	if got := pseudoFSDirs(root); got != nil {
+		t.Errorf("pseudoFSDirs(%q) = %v, want nil for a non-root scan root", root, got)
+	}
+	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if len(plan.Config.DirsToSkip) != 0 {
+		t.Errorf("DirsToSkip = %v, want none for a non-root scan root", plan.Config.DirsToSkip)
+	}
+}
+
+// TestPlan_LinuxRootComponentFromOSRelease: the root operating-system
+// component is the distro the root declares, not the name of whatever
+// directory it was extracted to.
 func TestPlan_LinuxRootComponentFromOSRelease(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "scanroot")
 	writeFile(t, filepath.Join(root, "etc", "os-release"),
