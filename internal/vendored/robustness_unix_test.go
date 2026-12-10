@@ -44,7 +44,7 @@ func TestSurvey_HashesOnlyRegularFilesInsideRoot(t *testing.T) {
 	}
 	done := make(chan out, 1)
 	go func() {
-		hits, digests := Survey(root)
+		hits, digests := Survey(os.DirFS(root), filepath.Base(root))
 		n := 0
 		for _, hs := range digests {
 			n += len(hs)
