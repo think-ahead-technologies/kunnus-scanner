@@ -3,7 +3,6 @@
 package ownership
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -32,13 +31,6 @@ const maxRPMDBBytes = 1 << 30 // 1 GiB
 // reads that as "no package owns this file". Real records are short — a path,
 // or one jsonwall object — so 1 MiB is headroom, not a target.
 const maxRecordBytes = 1 << 20
-
-// newRecordScanner returns a line scanner over data with the record cap in
-// place. Shared by the three database parsers, whose token-size needs are the
-// same and whose failure mode when it is missed is the same.
-func newRecordScanner(data []byte) *bufio.Scanner {
-	return safeio.NewLineScanner(bytes.NewReader(data), maxRecordBytes)
-}
 
 // Set is the set of root-relative file paths (no leading slash, matching
 // scalibr's location convention) owned by an OS package manager.
@@ -141,7 +133,7 @@ func scanDpkg(fsys fs.FS, s Set) {
 // duplicate components than none.
 func parseDpkgList(data []byte) ([]string, error) {
 	var out []string
-	sc := newRecordScanner(data)
+	sc := safeio.NewLineScanner(bytes.NewReader(data), maxRecordBytes)
 	for sc.Scan() {
 		if p := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "/"); p != "" {
 			out = append(out, p)
@@ -243,7 +235,7 @@ func scanChisel(fsys fs.FS, s Set) {
 // the error.
 func parseChiselManifest(data []byte) ([]string, error) {
 	var out []string
-	sc := newRecordScanner(data)
+	sc := safeio.NewLineScanner(bytes.NewReader(data), maxRecordBytes)
 	for sc.Scan() {
 		var rec struct {
 			Kind string `json:"kind"`
@@ -299,7 +291,7 @@ func scanApk(fsys fs.FS, s Set) {
 // the error.
 func parseApkInstalled(data []byte) ([]string, error) {
 	var out []string
-	sc := newRecordScanner(data)
+	sc := safeio.NewLineScanner(bytes.NewReader(data), maxRecordBytes)
 	dir := ""
 	for sc.Scan() {
 		line := sc.Text()
