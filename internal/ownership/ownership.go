@@ -225,7 +225,7 @@ func scanChisel(fsys fs.FS, s Set) {
 	}
 	paths, err := parseChiselManifest(raw)
 	if err != nil {
-		slog.Warn("chisel manifest truncated; some owned paths will be missing", "err", err)
+		slog.Warn("chisel manifest truncated; some owned paths will be missing", "path", name, "err", err)
 	}
 	for _, p := range paths {
 		s[p] = struct{}{}
@@ -285,7 +285,7 @@ func scanApk(fsys fs.FS, s Set) {
 	}
 	paths, err := parseApkInstalled(data)
 	if err != nil {
-		slog.Warn("apk installed database truncated; some owned paths will be missing", "err", err)
+		slog.Warn("apk installed database truncated; some owned paths will be missing", "path", name, "err", err)
 	}
 	for _, p := range paths {
 		s[p] = struct{}{}
