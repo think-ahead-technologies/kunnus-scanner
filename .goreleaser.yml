@@ -78,9 +78,12 @@ dockers_v2:
       - kunnus
     images:
       - "ghcr.io/think-ahead-technologies/kunnus-scanner"
+    # `latest` and `stable` move only for a stable vMAJOR.MINOR.PATCH tag
+    # (STABLE is set by the release workflow); a release candidate gets its
+    # own tag and nothing else. Empty tags are skipped.
     tags:
       - "{{ .Tag }}"
-      - "latest"
+      - '{{ if eq .Env.STABLE "true" }}latest{{ end }}'
       - '{{ if eq .Env.STABLE "true" }}stable{{ end }}'
     extra_files:
       - LICENSE
@@ -111,6 +114,8 @@ homebrew_casks:
       owner: think-ahead-technologies
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    # A release candidate must not become what `brew upgrade` installs.
+    skip_upload: auto
     homepage: "https://github.com/think-ahead-technologies/kunnus-scanner"
     description: "SBOM-generation CLI for the kunnus platform"
     completions:
@@ -148,6 +153,17 @@ nfpms:
       - src: _build/THIRD_PARTY_LICENSES
         dst: /usr/share/doc/kunnus/THIRD_PARTY_LICENSES
         type: tree
+    # Package signatures, only when the release workflow provides a key
+    # (NFPM_GPG_KEY secret → NFPM_KEY_FILE; passphrase in NFPM_PASSPHRASE).
+    # Without it the packages stay unsigned and are verified through the
+    # checksums file, its attestation and the per-package provenance.
+    rpm:
+      signature:
+        key_file: '{{ envOrDefault "NFPM_KEY_FILE" "" }}'
+    deb:
+      signature:
+        key_file: '{{ envOrDefault "NFPM_KEY_FILE" "" }}'
+        type: origin
 
 scoops:
   - name: kunnus
@@ -157,6 +173,7 @@ scoops:
       owner: think-ahead-technologies
       name: scoop-bucket
       token: "{{ .Env.SCOOP_BUCKET_TOKEN }}"
+    skip_upload: auto
     homepage: "https://github.com/think-ahead-technologies/kunnus-scanner"
     description: "SBOM-generation CLI for the kunnus platform"
     license: "Apache-2.0"
@@ -195,5 +212,7 @@ checksum:
   algorithm: sha256
 release:
   draft: true
+  # vX.Y.Z-rc.N and similar are marked as pre-releases on GitHub.
+  prerelease: auto
 changelog:
   disable: false

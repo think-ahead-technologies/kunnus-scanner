@@ -27,6 +27,12 @@ period and the availability of releases are stated in the
 [EU CRA user information, section 4.2.2](https://kunnus.tech/en/docs/scanner/user-information#4-2-2-access-to-security-updates)
 ([German](https://kunnus.tech/docs/scanner/user-information#4-2-2-zugang-zu-sicherheitsupdates)).
 
+Releases are the `v*` tags. Release candidates (`vX.Y.Z-rc.N`) are marked
+as GitHub pre-releases, are not pushed to the Homebrew tap or Scoop bucket,
+and do not move the `latest`/`stable` image tags. The `nightly` image is an
+unsigned development build of `main` for testing only: it is **not a
+release and is not supported**.
+
 ## Verifying release artifacts
 
 Release archives, packages, the release SBOM and container images carry SLSA
@@ -124,6 +130,15 @@ attestations — always verify by digest, not by tag:
 Resolve a tag to its digest with
 `docker buildx imagetools inspect ghcr.io/think-ahead-technologies/kunnus-scanner:<tag>`
 or `crane digest`.
+
+### Linux packages
+
+The `.deb`/`.rpm` packages are covered by the checksums file and provenance
+above. When the maintainers configure a package signing key, the `.rpm`
+carries an embedded GPG signature (`rpm --checksig` after importing the
+key) and the `.deb` a debsigs origin signature (`_gpgorigin`, checked by
+`debsig-verify` with a matching policy); the public key is then published
+with the release notes. Until then the packages are unsigned.
 
 ### Third-party licences
 

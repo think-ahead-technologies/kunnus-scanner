@@ -57,6 +57,11 @@ upload step alike. Files only root may read stay invisible to an
 unprivileged scan; for `sbom os` over a full root filesystem, pass
 `--user 0:0` deliberately.
 
+`latest` (and `stable`) point to the newest stable release; release
+candidates are published under their own tag only. The `nightly` tag is an
+unsigned development build of `main`: it is not a release and receives no
+support.
+
 ## Your first scan
 
 kunnus has three scan modes. Pick the one that matches what you're pointing
