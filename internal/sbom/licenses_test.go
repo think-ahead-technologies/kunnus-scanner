@@ -131,3 +131,58 @@ func TestInjectLicenses_DoesNotOverrideExisting(t *testing.T) {
 		t.Errorf("existing licenses were overwritten: got %+v", lics)
 	}
 }
+
+// CycloneDX allows a component's licenses to be either a list of license
+// objects or exactly one expression — never a mix (issue #157). A Debian
+// copyright file routinely yields both, so every licence is folded into a
+// single AND-joined expression, compound parts parenthesized.
+func TestInjectLicenses_ExpressionAmongOthersMergesToOneExpression(t *testing.T) {
+	lics := injectAndGet(t, []string{
+		"Libpng",
+		"MIT",
+		"GPL-2 or BSD-like with advertising clause",
+		"libpng OR Apache-2.0 OR BSD-3-clause",
+		"Apache-2.0",
+	}, nil)
+	if len(lics) != 1 {
+		t.Fatalf("got %d license choices, want 1 merged expression: %+v", len(lics), lics)
+	}
+	lc := lics[0]
+	if lc.License != nil {
+		t.Errorf("License = %+v, want nil for an expression choice", lc.License)
+	}
+	want := "Libpng AND MIT AND LicenseRef-kunnus-GPL-2-or-BSD-like-with-advertising-clause" +
+		" AND (libpng OR Apache-2.0 OR BSD-3-clause) AND Apache-2.0"
+	if lc.Expression != want {
+		t.Errorf("expression =\n  %q\nwant\n  %q", lc.Expression, want)
+	}
+	if lc.Acknowledgement == nil || *lc.Acknowledgement != cyclonedx.LicenseAcknowledgementConcluded {
+		t.Errorf("acknowledgement = %v, want concluded", lc.Acknowledgement)
+	}
+	if n, ok := license.Normalize(lc.Expression); !ok || n.Kind != license.KindExpression {
+		t.Errorf("merged expression %q is not a valid SPDX expression (got %+v)", lc.Expression, n)
+	}
+}
+
+func TestInjectLicenses_TwoExpressionsMergeToOne(t *testing.T) {
+	lics := injectAndGet(t, []string{"MIT OR Apache-2.0", "GPL-2.0-only WITH Classpath-exception-2.0"}, nil)
+	if len(lics) != 1 {
+		t.Fatalf("got %d license choices, want 1: %+v", len(lics), lics)
+	}
+	want := "(MIT OR Apache-2.0) AND (GPL-2.0-only WITH Classpath-exception-2.0)"
+	if lics[0].Expression != want {
+		t.Errorf("expression = %q, want %q", lics[0].Expression, want)
+	}
+}
+
+func TestInjectLicenses_IDsWithoutExpressionStayLicenseObjects(t *testing.T) {
+	lics := injectAndGet(t, []string{"MIT", "Weird Vendor EULA!"}, nil)
+	if len(lics) != 2 {
+		t.Fatalf("got %d license choices, want 2: %+v", len(lics), lics)
+	}
+	for _, lc := range lics {
+		if lc.License == nil || lc.Expression != "" {
+			t.Errorf("choice %+v, want a license object", lc)
+		}
+	}
+}

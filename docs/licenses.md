@@ -18,6 +18,12 @@ Values that carry no assertion (`""`, `NONE`, `NOASSERTION`, deps.dev's
 `components[].licenses[]` with acknowledgement `concluded` (the BSI §5.2.2
 distribution-licence field), deduplicated per component.
 
+CycloneDX allows `licenses[]` to be either a list of licence objects or exactly
+one expression, never a mix. When a component has an expression alongside any
+other licence (common for Debian copyright files, which name a licence per file
+set), all of them are joined into one expression with `AND`, compound parts
+parenthesized: `MIT AND (Libpng OR Apache-2.0)`.
+
 ## Sources
 
 Licences come from six sources. All are **offline** except deps.dev (source 5);

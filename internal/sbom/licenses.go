@@ -3,6 +3,8 @@
 package sbom
 
 import (
+	"strings"
+
 	cyclonedx "github.com/CycloneDX/cyclonedx-go"
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/inventory"
@@ -60,18 +62,50 @@ func inventoryLicenses(pkgs []*extractor.Package) []string {
 // licenseChoices normalizes and deduplicates raw license strings into CDX
 // license choices. Dedup is on the normalized value, so "MIT" and "mit" collapse
 // to one entry.
+//
+// CycloneDX admits either a list of license objects or exactly one expression,
+// never a mix: strict consumers (Dependency-Track) reject the whole SBOM
+// otherwise. So when an expression appears alongside any other licence, all of
+// them are folded into one expression (see mergeExpression).
 func licenseChoices(raws []string) cyclonedx.Licenses {
 	seen := make(map[string]bool)
-	var out cyclonedx.Licenses
+	var norms []license.Normalized
+	hasExpression := false
 	for _, raw := range raws {
 		n, ok := license.Normalize(raw)
 		if !ok || seen[n.Value] {
 			continue
 		}
 		seen[n.Value] = true
+		norms = append(norms, n)
+		hasExpression = hasExpression || n.Kind == license.KindExpression
+	}
+	if hasExpression && len(norms) > 1 {
+		return cyclonedx.Licenses{licenseChoice(mergeExpression(norms))}
+	}
+	var out cyclonedx.Licenses
+	for _, n := range norms {
 		out = append(out, licenseChoice(n))
 	}
 	return out
+}
+
+// mergeExpression joins licences into one SPDX expression with AND, in input
+// order, parenthesizing compound parts so their operators keep their meaning.
+// AND is the conjunction a list of licences states for a distributed package —
+// a Debian copyright file names a licence per file set, and all of them apply —
+// while a dual-licence choice survives intact inside its own parentheses.
+// LicenseRef-... ids are valid SPDX expression operands.
+func mergeExpression(norms []license.Normalized) license.Normalized {
+	parts := make([]string, len(norms))
+	for i, n := range norms {
+		if n.Kind == license.KindExpression {
+			parts[i] = "(" + n.Value + ")"
+		} else {
+			parts[i] = n.Value
+		}
+	}
+	return license.Normalized{Value: strings.Join(parts, " AND "), Kind: license.KindExpression}
 }
 
 // licenseChoice maps one normalized license to its CDX representation. A single
