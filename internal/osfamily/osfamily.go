@@ -203,13 +203,21 @@ func ContainerLinuxPlugins() []string {
 //
 // Windows has no per-family detection — every Windows scan runs all of them.
 func WindowsPlugins() []string {
+	return append(WindowsRunningSystemPlugins(), chocolatey.Name, winget.Name)
+}
+
+// WindowsRunningSystemPlugins are the Windows extractors that query the
+// running system (registry, OS version, patch level, DISM) rather than files
+// under the scan root. They may only run when the scan root is the live host
+// (scalibr's RunningSystem capability); on non-Windows builds their stand-ins
+// declare only the Windows-OS requirement, so callers must drop them by name
+// when the scan is not of the live host.
+func WindowsRunningSystemPlugins() []string {
 	return []string{
 		ospackages.Name,
 		regosversion.Name,
 		regpatchlevel.Name,
 		dismpatch.Name,
-		chocolatey.Name,
-		winget.Name,
 	}
 }
 

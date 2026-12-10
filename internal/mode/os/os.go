@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
+	"strings"
 
 	scalibr "github.com/google/osv-scalibr"
 	scalibrfs "github.com/google/osv-scalibr/fs"
@@ -77,7 +79,34 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		return nil, fmt.Errorf("unsupported target OS %q", targetOS)
 	}
 
-	caps := capabilitiesFor(targetOS)
+	// RunningSystem tells scalibr the scan root is the live host it runs on.
+	// Only then may the Windows registry/DISM extractors run: they query the
+	// running system, not files under the root, so on a mounted foreign root
+	// they would describe the wrong machine.
+	live := isLiveHost(abs, targetOS, detect.Host(), detect.HostRoot())
+	caps := capabilitiesFor(targetOS, live)
+
+	// An OS extractor that cannot run under these capabilities is dropped with
+	// a warning instead of failing the whole scan, so the remaining extractors
+	// still produce an SBOM — and the gap is stated, not silent. The Windows
+	// registry/DISM extractors are also dropped by name on a non-live Windows
+	// root: on non-Windows builds their stand-ins declare only the Windows-OS
+	// requirement, so capability filtering alone would keep them and they would
+	// fail at scan time ("only supported on Windows").
+	pluginNames, dropped, err := runnable(pluginNames, caps)
+	if err != nil {
+		return nil, err
+	}
+	if targetOS == "windows" && !live {
+		rs := osfamily.WindowsRunningSystemPlugins()
+		kept := pluginset.Without(pluginNames, rs)
+		dropped = append(dropped, pluginset.Without(pluginNames, kept)...)
+		pluginNames = kept
+	}
+	if len(dropped) > 0 {
+		slog.Warn("OS extractors skipped: they cannot run under this scan's capabilities (the registry/DISM ones read the running system, and the scan root is not this host's live root); their packages are missing from the SBOM",
+			"root", abs, "extractors", dropped)
+	}
 
 	// Software installed outside the OS package manager — Go and Rust binaries,
 	// .NET assemblies, JARs, Python/npm/Ruby packages — is part of what a host
@@ -86,7 +115,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 	// them an OS SBOM silently lists only package-DB contents. Ones that cannot
 	// run on the target OS (dotnet/pe off Windows) are left out silently: that
 	// is expected, not a gap.
-	langNames, err := runnable(ecosystem.AllInstalledPlugins(), caps)
+	langNames, _, err := runnable(ecosystem.AllInstalledPlugins(), caps)
 	if err != nil {
 		return nil, err
 	}
@@ -141,17 +170,34 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 // test is plugin.FilterByCapabilities' without its per-plugin log line, so the
 // caller decides whether a drop is news. Plugins the user names via --enable
 // are added later and not filtered: they still fail loudly if they cannot run.
-func runnable(names []string, caps *plugin.Capabilities) (kept []string, err error) {
+func runnable(names []string, caps *plugin.Capabilities) (kept, dropped []string, err error) {
 	plugins, err := pl.FromNames(names, nil)
 	if err != nil {
-		return nil, fmt.Errorf("load plugins %v: %w", names, err)
+		return nil, nil, fmt.Errorf("load plugins %v: %w", names, err)
 	}
 	for _, p := range plugins {
 		if plugin.ValidateRequirements(p, caps) == nil {
 			kept = append(kept, p.Name())
+		} else {
+			dropped = append(dropped, p.Name())
 		}
 	}
-	return kept, nil
+	return kept, dropped, nil
+}
+
+// isLiveHost reports whether a scan of abs for targetOS is a scan of the host
+// kunnus is running on: the target OS is the host's own, and abs is the root
+// the host booted from (hostRoot, from detect.HostRoot). A mounted disk, an
+// extracted firmware tree, or a cross-OS --target-os scan is not. Windows
+// paths compare case-insensitively ("c:\" is "C:\").
+func isLiveHost(abs, targetOS, hostOS, hostRoot string) bool {
+	if targetOS != hostOS {
+		return false
+	}
+	if targetOS == "windows" {
+		return strings.EqualFold(abs, hostRoot)
+	}
+	return abs == hostRoot
 }
 
 // pseudoFSDirs lists the kernel pseudo-filesystems to leave out of the walk
@@ -182,14 +228,20 @@ func linuxRootComponent(abs string) bom.ComponentInfo {
 	return bom.ComponentInfo{Name: filepath.Base(abs), Type: bom.ComponentTypeOS}
 }
 
-func capabilitiesFor(targetOS string) *plugin.Capabilities {
+func capabilitiesFor(targetOS string, live bool) *plugin.Capabilities {
+	caps := &plugin.Capabilities{DirectFS: true}
 	switch targetOS {
 	case "linux":
-		return &plugin.Capabilities{OS: plugin.OSLinux, DirectFS: true}
+		caps.OS = plugin.OSLinux
 	case "windows":
-		return &plugin.Capabilities{OS: plugin.OSWindows, DirectFS: true}
+		caps.OS = plugin.OSWindows
 	case "mac":
-		return &plugin.Capabilities{OS: plugin.OSMac, DirectFS: true}
+		caps.OS = plugin.OSMac
+	default:
+		caps.OS = plugin.OSAny
 	}
-	return &plugin.Capabilities{OS: plugin.OSAny}
+	if live {
+		caps.RunningSystem = true
+	}
+	return caps
 }

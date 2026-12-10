@@ -4,10 +4,10 @@ package command
 
 import (
 	"context"
-	"runtime"
 
 	"github.com/urfave/cli/v3"
 
+	"github.com/think-ahead/kunnus-scanner/internal/detect"
 	"github.com/think-ahead/kunnus-scanner/internal/mode"
 	osmode "github.com/think-ahead/kunnus-scanner/internal/mode/os"
 )
@@ -41,9 +41,10 @@ func runOSScan(ctx context.Context, cmd *cli.Command) error {
 	return runScan(ctx, cmd, osmode.New(), path, ov)
 }
 
+// defaultOSScanRoot is the root a bare `kunnus sbom os` scans: the host's own
+// boot root ("/" on Unix-likes, %SystemDrive%\ — normally C:\ — on Windows),
+// so a live-host scan always matches the live-host check in mode/os even on
+// machines where Windows is not on C:.
 func defaultOSScanRoot() string {
-	if runtime.GOOS == "windows" {
-		return `C:\`
-	}
-	return "/"
+	return detect.HostRoot()
 }
