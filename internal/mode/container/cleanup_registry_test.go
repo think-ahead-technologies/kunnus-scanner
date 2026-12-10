@@ -136,6 +136,40 @@ func TestPlan_ConfigErrorReleasesImageBlob(t *testing.T) {
 	}
 }
 
+func TestRootComponentName(t *testing.T) {
+	cases := []struct {
+		target string
+		src    Source
+		want   string
+	}{
+		// A tarball path is local: only its base name may reach the SBOM.
+		{filepath.Join("home", "alice", "builds", "app.tar"), SourceTarball, "app.tar"},
+		{"app.tar", SourceTarball, "app.tar"},
+		// A registry or docker reference is a public identity and stays whole.
+		{"ghcr.io/acme/app:v1.2.3", SourceRemote, "ghcr.io/acme/app:v1.2.3"},
+		{"myimage:dev", SourceDocker, "myimage:dev"},
+	}
+	for _, tc := range cases {
+		if got := rootComponentName(tc.target, tc.src); got != tc.want {
+			t.Errorf("rootComponentName(%q, %q) = %q, want %q", tc.target, tc.src, got, tc.want)
+		}
+	}
+}
+
+func TestPlan_TarballRootComponentIsBaseName(t *testing.T) {
+	tarPath := writeTarball(t, randomImage(t))
+	isolatedTempDir(t)
+
+	plan, err := New().Plan(context.Background(), tarPath, mode.Overrides{Source: string(SourceTarball)})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	t.Cleanup(func() { _ = plan.Close() })
+	if plan.Component.Name != "image.tar" {
+		t.Errorf("root component name = %q, want the tarball's base name image.tar (not %q)", plan.Component.Name, tarPath)
+	}
+}
+
 // TestPlan_RegistryHTTPSOnlyByDefault guards that a loopback registry
 // (go-containerregistry would use plain http for it) is not pulled over
 // cleartext unless the operator opts in.

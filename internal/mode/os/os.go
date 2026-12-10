@@ -56,11 +56,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		} else {
 			pluginNames = osfamily.LinuxPluginsFor(families)
 		}
-		component = bom.ComponentInfo{
-			Name:    filepath.Base(abs),
-			Version: "",
-			Type:    bom.ComponentTypeOS,
-		}
+		component = linuxRootComponent(abs)
 	case "windows":
 		pluginNames = osfamily.WindowsPlugins()
 		component = bom.ComponentInfo{
@@ -122,6 +118,19 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		// binary-classifier pkg:generic twins of packaged binaries by path.
 		OwnedFiles: ownership.Scan(scalibrfs.DirFS(abs)),
 	}, nil
+}
+
+// linuxRootComponent names the SBOM's root operating-system component after
+// the distro the root declares in etc/os-release — ID as the name, VERSION_ID
+// (or the distro's more precise version file) as the version, the same
+// identity container mode gives an image's OS. A root that declares no distro
+// (extracted firmware, a bare directory) falls back to the directory's name
+// with no version, rather than inventing one.
+func linuxRootComponent(abs string) bom.ComponentInfo {
+	if id, version, ok := osfamily.LinuxOSRelease(scalibrfs.DirFS(abs)); ok {
+		return bom.ComponentInfo{Name: id, Version: version, Type: bom.ComponentTypeOS}
+	}
+	return bom.ComponentInfo{Name: filepath.Base(abs), Type: bom.ComponentTypeOS}
 }
 
 func capabilitiesFor(targetOS string) *plugin.Capabilities {

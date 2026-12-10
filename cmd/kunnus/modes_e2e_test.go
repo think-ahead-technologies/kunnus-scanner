@@ -1,5 +1,6 @@
 // ABOUTME: Binary e2e for container mode's operational guarantees: deterministic
-// ABOUTME: image-blob cleanup and https-only registry pulls.
+// ABOUTME: image-blob cleanup, https-only registry pulls, and a tarball root component
+// ABOUTME: named by base name only (no local path).
 package main_test
 
 import (
@@ -213,5 +214,39 @@ func assertFixtureSBOM(t *testing.T, outPath string) {
 	}
 	if !found {
 		t.Error("component pkg:apk/alpine/musl@1.2.4-r2 missing from the pulled image's SBOM")
+	}
+}
+
+// TestCLI_SBOM_Container_TarballRootNameIsBaseName guards audit finding A1-18
+// for container mode: the root component of a tarball scan must not carry the
+// local path the operator typed (which leaks directory layout and user names).
+func TestCLI_SBOM_Container_TarballRootNameIsBaseName(t *testing.T) {
+	tarPath := writeImageTarball(t, layerFromFiles(t, map[string]string{
+		"etc/os-release": "ID=alpine\nVERSION_ID=3.18.4\n",
+	}))
+	outPath := filepath.Join(t.TempDir(), "sbom.json")
+	stdout, stderr, err := runKunnus(t, "sbom", "container", "--source", "tarball", "--output", outPath, tarPath)
+	if err != nil {
+		t.Fatalf("sbom container failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	data, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Metadata struct {
+			Component struct {
+				Name string `json:"name"`
+			} `json:"component"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Metadata.Component.Name != "image.tar" {
+		t.Errorf("root component name = %q, want image.tar", doc.Metadata.Component.Name)
+	}
+	if strings.Contains(string(data), filepath.Dir(tarPath)) {
+		t.Errorf("SBOM contains the tarball's local directory %q", filepath.Dir(tarPath))
 	}
 }

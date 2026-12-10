@@ -103,7 +103,8 @@ Alpine, Arch, Gentoo, Nix, …) and reads its package database; on Windows it
 reads the registry plus Chocolatey and winget state; on macOS it reads
 Homebrew, MacPorts, and installed `.app` bundles. It also surfaces
 non-packaged binaries — software compiled straight onto the image that no
-package manager knows about.
+package manager knows about. The SBOM's root component is the OS itself,
+named and versioned from `etc/os-release` on Linux.
 
 #### Mounting a firmware image
 
