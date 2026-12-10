@@ -13,7 +13,6 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/think-ahead/kunnus-scanner/internal/bom"
-	"github.com/think-ahead/kunnus-scanner/internal/scan"
 )
 
 const cdxSchemaBase = "http://cyclonedx.org/schema/"
@@ -49,13 +48,18 @@ func cdx16Schema(t *testing.T) *jsonschema.Schema {
 	return sch
 }
 
-// assertSchemaValid encodes result, validates the JSON against CycloneDX 1.6,
+// assertSchemaValid encodes inv, validates the JSON against CycloneDX 1.6,
 // and returns the decoded document for further assertions.
-func assertSchemaValid(t *testing.T, result *scan.Result) map[string]any {
+func assertSchemaValid(t *testing.T, inv inventory.Inventory) map[string]any {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := Encode(&buf, result, bom.ComponentInfo{Name: "fixture", Version: "1.0.0", Type: "application"},
-		bom.Series{}, bom.LifecyclePreBuild, bom.Author{}, nil, nil, nil, nil, nil); err != nil {
+	if err := Encode(&buf, Options{
+		Inventory: inv,
+		Component: bom.ComponentInfo{Name: "fixture", Version: "1.0.0", Type: "application"},
+		Series:    bom.Series{},
+		Lifecycle: bom.LifecyclePreBuild,
+		Author:    bom.Author{},
+	}); err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
 	doc, err := jsonschema.UnmarshalJSON(&buf)
@@ -89,7 +93,7 @@ func componentLicenses(t *testing.T, doc map[string]any, name string) []any {
 }
 
 func TestEncode_SchemaValid_Minimal(t *testing.T) {
-	assertSchemaValid(t, sampleResult())
+	assertSchemaValid(t, sampleInventory())
 }
 
 // Issue #157: one Debian package whose copyright file yields single licences,
@@ -113,7 +117,7 @@ func TestEncode_SchemaValid_MixedLicenses(t *testing.T) {
 		{Name: "plus", Version: "1.0.0", PURLType: "cargo", Licenses: []string{"MIT+"}},
 		{Name: "documentref", Version: "1.0.0", PURLType: "cargo", Licenses: []string{"DocumentRef-x:LicenseRef-y"}},
 	}
-	doc := assertSchemaValid(t, &scan.Result{Inventory: inventory.Inventory{Packages: pkgs}})
+	doc := assertSchemaValid(t, inventory.Inventory{Packages: pkgs})
 
 	// The schema also accepts a component with no licenses at all, so check
 	// the merged expression survived the whole Encode pipeline.
