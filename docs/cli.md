@@ -113,6 +113,11 @@ kunnus sbom os -o machine.cdx.json
 kunnus sbom os /mnt/firmware --target-os linux -o firmware.cdx.json
 ```
 
+The root component of the SBOM is the operating system. On Linux it is named
+and versioned from the root's `etc/os-release` (`ID` and `VERSION_ID`, e.g.
+`debian` / `12.5`); a root without one (bare extracted firmware) falls back to
+the directory's name with no version.
+
 ## `kunnus sbom container <image-ref | tarball-path>`
 
 Generate an SBOM for a container image, with per-layer attribution. Alias:
@@ -131,6 +136,10 @@ kunnus sbom container myapp:dev --source docker
 kunnus sbom container ghcr.io/acme/app@sha256:<digest> --require-digest
 kunnus sbom container 10.0.0.5:5000/app:dev --insecure-registry   # plaintext registry, explicit opt-in
 ```
+
+For a tarball, the SBOM's root component is named after the file's base name
+(`image.tar`), never the local path you typed. For registry and docker
+references the reference itself is the name.
 
 **Temporary files.** Scanning an image unpacks its file contents into a single
 temporary file in the system temp directory (`$TMPDIR`, `%TEMP%` on Windows),

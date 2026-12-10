@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -122,7 +123,7 @@ func (*Mode) Plan(ctx context.Context, target string, ov mode.Overrides) (*mode.
 		// fallback.
 		Close: img.CleanUp,
 		Component: bom.ComponentInfo{
-			Name:    target,
+			Name:    rootComponentName(target, src),
 			Version: imgVersion,
 			ID:      id,
 			Type:    bom.ComponentTypeContainer,
@@ -234,6 +235,18 @@ func openImage(ctx context.Context, ref string, src Source, insecure, requireDig
 	default:
 		return nil, fmt.Errorf("unknown image source %q", src)
 	}
+}
+
+// rootComponentName is the SBOM root component's name for target. A registry
+// or docker reference is a public identity and is kept verbatim; a tarball is
+// a local file, so only its base name is recorded — the path as typed would
+// leak the operator's directory layout (and often their user name) into a
+// document meant to be shared.
+func rootComponentName(target string, src Source) string {
+	if src == SourceTarball {
+		return filepath.Base(target)
+	}
+	return target
 }
 
 // requireDigest rejects a registry reference that is not pinned by digest.

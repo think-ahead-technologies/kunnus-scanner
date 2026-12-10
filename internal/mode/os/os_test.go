@@ -145,6 +145,39 @@ func TestPlan_DisableOverrideTrimsPluginSet(t *testing.T) {
 	}
 }
 
+// TestPlan_LinuxRootComponentFromOSRelease guards audit finding A1-18: the
+// root operating-system component is the distro the root declares, not the
+// name of whatever directory it was extracted to.
+func TestPlan_LinuxRootComponentFromOSRelease(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "scanroot")
+	writeFile(t, filepath.Join(root, "etc", "os-release"),
+		"NAME=\"Alpine Linux\"\nID=alpine\nVERSION_ID=3.18.4\nPRETTY_NAME=\"Alpine Linux v3.18\"\n")
+
+	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if plan.Component.Name != "alpine" || plan.Component.Version != "3.18.4" {
+		t.Errorf("root component = %q@%q, want alpine@3.18.4", plan.Component.Name, plan.Component.Version)
+	}
+	if plan.Component.Type != bom.ComponentTypeOS {
+		t.Errorf("root component type = %q, want %q", plan.Component.Type, bom.ComponentTypeOS)
+	}
+}
+
+func TestPlan_LinuxRootComponentFallsBackToDirName(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "firmware-rootfs")
+	mkdir(t, root)
+
+	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if plan.Component.Name != "firmware-rootfs" || plan.Component.Version != "" {
+		t.Errorf("root component = %q@%q, want firmware-rootfs with no version", plan.Component.Name, plan.Component.Version)
+	}
+}
+
 func mkdir(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o755); err != nil {
