@@ -3,7 +3,9 @@ name: Release new version
 on:
   push:
     tags:
-      - "*" # triggers only on a new tag, e.g. `v0.1.0`
+      # Release tags only (vMAJOR.MINOR.PATCH, or a pre-release such as
+      # v1.3.0-rc.1). Any other tag pushed to the repository builds nothing.
+      - "v*"
 
 # Restrict jobs in this workflow to have no permissions by default; permissions
 # should be granted per job as needed using a dedicated `permissions` block
@@ -76,6 +78,22 @@ jobs:
           else
             echo "STABLE=false" >> $GITHUB_ENV
           fi
+      - name: Prepare package signing key
+        # Optional: with an armored private GPG key in the NFPM_GPG_KEY secret
+        # (passphrase in NFPM_GPG_PASSPHRASE), goreleaser signs the .rpm and
+        # .deb packages. Without it they ship unsigned, covered by the
+        # checksums file and its provenance attestation.
+        env:
+          NFPM_GPG_KEY: ${{ secrets.NFPM_GPG_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$NFPM_GPG_KEY" ]]; then
+            echo "NFPM_GPG_KEY is not configured; .deb/.rpm packages stay unsigned"
+            exit 0
+          fi
+          umask 077
+          printf '%s\n' "$NFPM_GPG_KEY" > "${RUNNER_TEMP}/nfpm-signing-key.asc"
+          echo "NFPM_KEY_FILE=${RUNNER_TEMP}/nfpm-signing-key.asc" >> "$GITHUB_ENV"
       - name: Run GoReleaser
         id: run-goreleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -88,6 +106,10 @@ jobs:
           STABLE: ${{ env.STABLE }}
           HOMEBREW_TAP_TOKEN: ${{ steps.homebrew-token.outputs.token }}
           SCOOP_BUCKET_TOKEN: ${{ steps.scoop-token.outputs.token }}
+          NFPM_PASSPHRASE: ${{ secrets.NFPM_GPG_PASSPHRASE }}
+      - name: Remove package signing key
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/nfpm-signing-key.asc"
       - name: Locate release artifacts
         id: artifacts
         # All pushed tags of the multi-platform image share one manifest-list
