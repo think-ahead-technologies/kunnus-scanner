@@ -1,8 +1,14 @@
 # python — three files, three extractors.
 #
 #   requirements.txt      declared requirements, pinned by ==  (python/requirements)
-#   pyproject.toml        PEP 621 declared ranges              (python/pyprojecttoml)
+#   pyproject.toml        the project itself only             (python/pyprojecttoml)
 #   pylock/pylock.toml    PEP 751 resolved lockfile            (python/pylock)
+#
+# python/pyprojecttoml no longer emits [project.dependencies] as packages —
+# upstream now reports the project named in [project] as a single package
+# carrying the declared ranges in its Metadata. That self-component duplicates
+# the SBOM root and is dropped by sbom.suppressManifestSelfComponents, so this
+# fixture lists no purl for it.
 #
 # Fixture provenance — both new files are real, from the projects that generated
 # them:
@@ -34,23 +40,5 @@ cpe  cpe:2.3:a:packaging:packaging:26.2:*:*:*:*:*:*:*
 purl pkg:pypi/pyproject-hooks@1.2.0
 cpe  cpe:2.3:a:pyproject-hooks:pyproject-hooks:1.2.0:*:*:*:*:*:*:*
 
-# python/pyprojecttoml — [project.dependencies] reported at the lowest version
-# each constraint admits (">=1.9.0" becomes 1.9.0).
-purl pkg:pypi/blinker@1.9.0
-cpe  cpe:2.3:a:blinker:blinker:1.9.0:*:*:*:*:*:*:*
-purl pkg:pypi/click@8.1.3
-cpe  cpe:2.3:a:click:click:8.1.3:*:*:*:*:*:*:*
-purl pkg:pypi/itsdangerous@2.2.0
-cpe  cpe:2.3:a:itsdangerous:itsdangerous:2.2.0:*:*:*:*:*:*:*
-purl pkg:pypi/jinja2@3.1.2
-cpe  cpe:2.3:a:jinja2:jinja2:3.1.2:*:*:*:*:*:*:*
-purl pkg:pypi/markupsafe@2.1.1
-cpe  cpe:2.3:a:markupsafe:markupsafe:2.1.1:*:*:*:*:*:*:*
-purl pkg:pypi/werkzeug@3.1.0
-cpe  cpe:2.3:a:werkzeug:werkzeug:3.1.0:*:*:*:*:*:*:*
-# [project.optional-dependencies]: an extra's pinned floor, and a bare
-# requirement — which yields a versionless purl and a wildcard-version cpe.
-purl pkg:pypi/asgiref@3.2
-cpe  cpe:2.3:a:asgiref:asgiref:3.2:*:*:*:*:*:*:*
-purl pkg:pypi/python-dotenv
-cpe  cpe:2.3:a:python-dotenv:python-dotenv:*:*:*:*:*:*:*:*
+# python/pyprojecttoml contributes no want entries: its only package is the
+# project itself (see the header note), suppressed as a self-component.

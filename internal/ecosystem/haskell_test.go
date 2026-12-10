@@ -46,7 +46,7 @@ snapshots:
 		t.Fatalf("parseStackYamlLock: %v", err)
 	}
 	// Multi-segment names split on the LAST dash, matching scalibr's purl form.
-	for _, want := range []string{"pkg:haskell/mtl@2.3.1", "pkg:haskell/utf8-string@1.0.2"} {
+	for _, want := range []string{"pkg:hackage/mtl@2.3.1", "pkg:hackage/utf8-string@1.0.2"} {
 		h, ok := firstHash(t, got, want)
 		if !ok {
 			t.Errorf("missing %q in %v", want, got)
@@ -85,7 +85,7 @@ packages:
 	if err != nil {
 		t.Fatalf("parseStackYamlLock: %v", err)
 	}
-	if _, ok := got["pkg:haskell/hashed@0.5.0"]; !ok {
+	if _, ok := got["pkg:hackage/hashed@0.5.0"]; !ok {
 		t.Errorf("missing hashed package: %v", got)
 	}
 	if len(got) != 1 {

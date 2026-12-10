@@ -26,9 +26,9 @@ var purlSuppliers = map[string]func(namespace, name string) (string, string){
 	"gem":      func(_, name string) (string, string) { return name, "https://rubygems.org/gems/" + name },
 	// Registries keyed only on the package name — none of these purl types carry
 	// a meaningful namespace, so the canonical package page is name-derived.
-	// (scalibr emits the non-standard types "haskell" and "lua" rather than the
-	// purl-spec "hackage" / "luarocks".)
-	"haskell":   func(_, name string) (string, string) { return name, "https://hackage.haskell.org/package/" + name },
+	// (scalibr emits the non-standard type "lua" rather than the purl-spec
+	// "luarocks".)
+	"hackage":   func(_, name string) (string, string) { return name, "https://hackage.haskell.org/package/" + name },
 	"cran":      func(_, name string) (string, string) { return name, "https://cran.r-project.org/package=" + name },
 	"conan":     func(_, name string) (string, string) { return name, "https://conan.io/center/recipes/" + name },
 	"cocoapods": func(_, name string) (string, string) { return name, "https://cocoapods.org/pods/" + name },

@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/google/osv-scalibr/extractor/filesystem/language/haskell/cabal"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/haskell/cabalprojectfreeze"
 	"github.com/google/osv-scalibr/extractor/filesystem/language/haskell/stacklock"
 
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
@@ -18,7 +18,7 @@ import (
 var haskell = Ecosystem{
 	Name:           "haskell",
 	Filenames:      []string{"cabal.project.freeze", "stack.yaml.lock"},
-	ScalibrPlugins: []string{cabal.Name, stacklock.Name},
+	ScalibrPlugins: []string{cabalprojectfreeze.Name, stacklock.Name},
 	HashParsers: []Parser{
 		{Name: "stack", Filenames: []string{"stack.yaml.lock"}, Parse: parseStackYamlLock},
 	},
@@ -73,7 +73,7 @@ func parseStackYamlLock(r io.Reader) (hashes.Map, error) {
 		if !ok {
 			continue
 		}
-		out.Add("pkg:haskell/"+name+"@"+version, hashes.Hash{
+		out.Add("pkg:hackage/"+name+"@"+version, hashes.Hash{
 			Algorithm: hashes.AlgSHA256,
 			Hex:       hexDigest,
 		})

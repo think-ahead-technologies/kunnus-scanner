@@ -189,7 +189,7 @@ reaches** — not by preference:
 |---|---|---|
 | cargo | `Cargo.toml` → `Cargo.lock` | plan time: `rust/cargotoml` never enabled |
 | dotnet | `*.csproj`/`*.vbproj`/`*.fsproj`, `Directory.{Packages,Build}.props` → `packages.lock.json` | post scan, per path |
-| python | `*requirements*.txt`, `pyproject.toml` → `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `pylock.toml` | post scan, per path |
+| python | `*requirements*.txt` → `uv.lock`, `poetry.lock`, `pdm.lock`, `Pipfile.lock`, `pylock.toml` | post scan, per path |
 
 - **Plan time** (`ecosystem.Ecosystem.Supersedes`, evaluated in `Survey`'s single
   walk, subtracted in `mode/repo` *before* `ApplyOverrides` so `--enable
@@ -238,13 +238,20 @@ in `obj/` also covers the directory above it. A project using a custom output
 path simply gets no suppression, which lists a dependency twice rather than
 losing one.
 
-Python has two declaring extractors, not one: `python/requirements` over any
-`*requirements*.txt` and `python/pyprojecttoml` over the PEP 621
-`[project.dependencies]` / `[project.optional-dependencies]` tables. Both report
-a constraint's floor as the version (`>=1.9.0` → `1.9.0`) or no version at all
-for a bare requirement, so both are manifests under the same rule. On the
-resolved side `pylock.toml` (PEP 751) joins the four tool-specific locks; it is a
-resolved lockfile like the others, so it both supersedes declarations in its own
+Python's declaring extractor is `python/requirements` over any
+`*requirements*.txt`; it reports a constraint's floor as the version
+(`>=1.9.0` → `1.9.0`) or no version at all for a bare requirement, so its output
+is a manifest under the same rule. `python/pyprojecttoml` no longer emits
+`[project.dependencies]` as packages: upstream now reports the project named in
+`[project]` as a single package carrying the declared ranges in its
+`Metadata`. That self-component duplicates the SBOM root, so
+`sbom.suppressManifestSelfComponents` (an encode stage right before
+`suppressResolvedDeclarations`) drops a component only when *every* package
+behind its purl carries `pyprojecttoml.Metadata` — a lock that genuinely pins
+the same name and version keeps its component. `pyproject.toml` stays a
+detection marker and a manifest name in `declaredRule`. On the resolved side
+`pylock.toml` (PEP 751) joins the four tool-specific locks; it is a resolved
+lockfile like the others, so it both supersedes declarations in its own
 directory and contributes wheel digests through `HashParsers`.
 
 The other 20 ecosystems were audited and need nothing: their manifest-side

@@ -103,7 +103,7 @@ func TestSupplierFromPURL(t *testing.T) {
 		},
 		{
 			name:     "haskell (hackage)",
-			purl:     "pkg:haskell/aeson@2.1.2.1",
+			purl:     "pkg:hackage/aeson@2.1.2.1",
 			wantName: "aeson",
 			wantURL:  "https://hackage.haskell.org/package/aeson",
 		},

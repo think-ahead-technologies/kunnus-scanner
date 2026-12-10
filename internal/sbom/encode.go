@@ -84,6 +84,12 @@ func Encode(out io.Writer, result *scan.Result, comp bom.ComponentInfo, series b
 	// pkg:generic twins of OS-managed packages so enrichment, CPEs and the dep
 	// graph never see the redundant components.
 	suppressOSManagedBinaries(cdxBom, owned)
+	// python/pyprojecttoml emits the scanned project itself as a component —
+	// the same identity as the root metadata.component — so drop it here,
+	// before suppressResolvedDeclarations, which would otherwise treat the
+	// project as a declared range and drop it for the wrong reason (a lock
+	// beside it pins the project's own name, not a phantom dependency).
+	suppressManifestSelfComponents(cdxBom, result.Inventory)
 	// Same placement and reason as the stage above, for the other double-count a
 	// pair of extractors can produce: a dependency declared as a range in a
 	// manifest and pinned by a lockfile next to it. Dedup cannot collapse those
