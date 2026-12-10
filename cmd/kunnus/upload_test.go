@@ -220,6 +220,18 @@ func TestCLI_Upload_RejectedLocally(t *testing.T) {
 			args:    []string{"upload", "--url", srv.URL, "--source", "ci", versioned},
 			wantErr: "invalid source",
 		},
+		{
+			name:    "plain http to a remote host",
+			env:     []string{"KUNNUS_API_KEY=k"},
+			args:    []string{"upload", "--url", "http://app.kunnus.invalid/api/sboms/upload", versioned},
+			wantErr: "plain http",
+		},
+		{
+			name:    "non-positive timeout",
+			env:     []string{"KUNNUS_API_KEY=k"},
+			args:    []string{"upload", "--url", srv.URL, "--timeout", "0s", versioned},
+			wantErr: "--timeout",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -235,6 +247,25 @@ func TestCLI_Upload_RejectedLocally(t *testing.T) {
 	}
 	if n := c.hits.Load(); n != 0 {
 		t.Errorf("platform received %d requests, want 0", n)
+	}
+}
+
+func TestCLI_Upload_InsecureHTTPWarnsLoudly(t *testing.T) {
+	// --insecure-http is accepted but never silently: the warning reaches
+	// stderr at the default verbosity. The target is a reserved .invalid
+	// name that never resolves, so the run still fails after the warning.
+	sbom := generateSBOM(t, "--component-version", "1.0.0")
+	_, stderr, err := runUploadEnv(t, []string{"KUNNUS_API_KEY=k"},
+		"upload", "--insecure-http", "--timeout", "5s", "--url", "http://app.kunnus.invalid/api/sboms/upload", sbom,
+	)
+	if err == nil {
+		t.Fatal("want failure: the host does not resolve")
+	}
+	if !strings.Contains(stderr, "INSECURE") {
+		t.Errorf("stderr missing the insecure-http warning:\n%s", stderr)
+	}
+	if strings.Contains(stderr, "plain http to") {
+		t.Errorf("--insecure-http should have lifted the https requirement:\n%s", stderr)
 	}
 }
 
