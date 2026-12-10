@@ -6,9 +6,11 @@ name: Dependencies
 # whether to open the PR as a ready review or a draft, and captures the errors
 # when scalibr's HEAD breaks an API we depend on.
 #
-# Each bump gets its own branch (bot/update-scalibr-<short-sha>) instead of
-# reusing and force-pushing one shared branch: a fix committed on a bump PR
-# then stays attached to that bump instead of being wiped by next Monday's run.
+# Each upstream scalibr commit gets its own branch,
+# bot/update-scalibr-<scalibr short sha> (named by scripts/bump-scalibr.sh),
+# and at most one PR. A run whose scalibr commit already has a PR, open or
+# closed, stops before building: create-pull-request would otherwise rebuild
+# the branch from main and force-push it, wiping fixes committed on the PR.
 
 on:
   schedule:
@@ -43,11 +45,6 @@ jobs:
       - name: Bump osv-scalibr to upstream HEAD
         id: update
         run: ./scripts/bump-scalibr.sh
-      - name: Build and test
-        id: verify
-        # Honest signal: capture the build+test result instead of swallowing it
-        # with `|| true`. The outcome drives the draft flag and the PR body below.
-        run: ./scripts/verify-build.sh
       - name: Mint a repo-scoped app token
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -64,7 +61,27 @@ jobs:
           # inheriting all of the app installation's permissions.
           permission-contents: write
           permission-pull-requests: write
-      - name: Open or update the bump PR
+      - name: Check for an existing PR for this scalibr commit
+        id: existing
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ steps.update.outputs.branch }}
+        run: |
+          count=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state all --json number --jq length)
+          if [ "$count" -gt 0 ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$BRANCH already has a PR; nothing to do for this scalibr commit"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and test
+        id: verify
+        if: steps.existing.outputs.found != 'true'
+        # Honest signal: capture the build+test result instead of swallowing it
+        # with `|| true`. The outcome drives the draft flag and the PR body below.
+        run: ./scripts/verify-build.sh
+      - name: Open the bump PR
+        if: steps.existing.outputs.found != 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app-token.outputs.token }}
@@ -81,12 +98,10 @@ jobs:
             ```
 
             </details>
-          # One branch per bump: bot/update-scalibr-<short-sha>. A re-run with
-          # an unchanged upstream HEAD lands on the same branch with no new
-          # commits and is a no-op; a new HEAD gets a fresh branch, so fixes
-          # on an open bump PR are never force-pushed away.
-          branch: "bot/update-scalibr"
-          branch-suffix: short-commit-hash
+          # Named after the scalibr commit, not via branch-suffix: that
+          # suffixes with our own checkout's HEAD, so every run after main
+          # moved opened a duplicate PR.
+          branch: ${{ steps.update.outputs.branch }}
           commit-message: "feat: update osv-scalibr to ${{ steps.update.outputs.commit }}"
           delete-branch: true
           # Broken bumps land as drafts so they can't be merged by accident; a
