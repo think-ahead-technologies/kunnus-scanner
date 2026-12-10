@@ -87,13 +87,16 @@ func Normalize(raw string) (Normalized, bool) {
 		if normalized, invalid := spdxexp.ValidateAndNormalizeLicensesWithOptions(
 			[]string{s}, spdxexp.ValidateLicensesOptions{},
 		); len(invalid) == 0 && len(normalized) > 0 {
-			// A compound expression (operators / parentheses) is preserved verbatim
-			// so AND/OR/WITH semantics survive; a single identifier uses the
-			// SPDX-canonical spelling the validator returned.
-			if isExpression(s) {
-				return Normalized{Value: s, Kind: KindExpression}, true
+			// The validator returns the SPDX-canonical spelling: ids and exceptions
+			// in their listed case, deprecated `+` forms resolved, whitespace and
+			// precedence-redundant parentheses dropped, operators and their
+			// precedence untouched. The kind is read from that canonical form, so
+			// a parenthesized single id ("(MIT)") is an id, not an expression.
+			canonical := normalized[0]
+			if isExpression(canonical) {
+				return Normalized{Value: canonical, Kind: KindExpression}, true
 			}
-			return Normalized{Value: normalized[0], Kind: KindID}, true
+			return Normalized{Value: canonical, Kind: KindID}, true
 		}
 	}
 

@@ -46,8 +46,21 @@ func TestNormalize_NonSPDXAlias(t *testing.T) {
 	}
 }
 
+// Expressions come back in SPDX-canonical spelling (ids, exceptions and the
+// `+` operator resolved; redundant parentheses dropped), with operators and
+// precedence untouched — the same canonicalization a single id gets.
 func TestNormalize_Expression(t *testing.T) {
-	for _, in := range []string{"MIT OR Apache-2.0", "(MIT AND BSD-3-Clause)", "GPL-2.0-only WITH Classpath-exception-2.0"} {
+	cases := map[string]string{
+		"MIT OR Apache-2.0":                         "MIT OR Apache-2.0",
+		"(MIT AND BSD-3-Clause)":                    "MIT AND BSD-3-Clause",
+		"GPL-2.0-only WITH Classpath-exception-2.0": "GPL-2.0-only WITH Classpath-exception-2.0",
+		"libpng OR Apache-2.0 OR BSD-3-clause":      "Libpng OR Apache-2.0 OR BSD-3-Clause",
+		"(MIT OR apache-2.0) AND gpl-2.0+":          "(MIT OR Apache-2.0) AND GPL-2.0-or-later",
+		"GPL-2.0-only with classpath-exception-2.0": "GPL-2.0-only WITH Classpath-exception-2.0",
+		"MIT  OR   Apache-2.0":                      "MIT OR Apache-2.0",
+		"MIT AND LicenseRef-kunnus-Foo":             "MIT AND LicenseRef-kunnus-Foo",
+	}
+	for in, want := range cases {
 		got, ok := Normalize(in)
 		if !ok {
 			t.Errorf("Normalize(%q): ok=false, want true", in)
@@ -56,9 +69,18 @@ func TestNormalize_Expression(t *testing.T) {
 		if got.Kind != KindExpression {
 			t.Errorf("Normalize(%q).Kind = %v, want KindExpression", in, got.Kind)
 		}
-		if got.Value != in {
-			t.Errorf("Normalize(%q).Value = %q, want the expression preserved", in, got.Value)
+		if got.Value != want {
+			t.Errorf("Normalize(%q).Value = %q, want %q", in, got.Value, want)
 		}
+	}
+}
+
+// A parenthesized single id is not an expression once its redundant
+// parentheses are gone.
+func TestNormalize_ParenthesizedIdentifierIsID(t *testing.T) {
+	got, ok := Normalize("(mit)")
+	if !ok || got.Kind != KindID || got.Value != "MIT" {
+		t.Errorf("Normalize(%q) = (%+v, %v), want {Value:MIT Kind:KindID}, true", "(mit)", got, ok)
 	}
 }
 

@@ -10,7 +10,9 @@ Every raw licence string — from any source below — is normalized in
 `internal/license` to one of:
 
 - a canonical **SPDX identifier** (`MIT`, `Apache-2.0`, `GPL-2.0-or-later`),
-- an **SPDX expression** (`MIT OR Apache-2.0`), or
+- an **SPDX expression** (`MIT OR Apache-2.0`) in SPDX-canonical spelling
+  (`libpng OR BSD-3-clause` → `Libpng OR BSD-3-Clause`, `GPL-2.0+` →
+  `GPL-2.0-or-later`), with its operators and precedence untouched, or
 - a **`LicenseRef-kunnus-<slug>`** fallback when it matches no SPDX id.
 
 Values that carry no assertion (`""`, `NONE`, `NOASSERTION`, deps.dev's

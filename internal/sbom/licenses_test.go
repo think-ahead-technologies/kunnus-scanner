@@ -152,7 +152,7 @@ func TestInjectLicenses_ExpressionAmongOthersMergesToOneExpression(t *testing.T)
 		t.Errorf("License = %+v, want nil for an expression choice", lc.License)
 	}
 	want := "Libpng AND MIT AND LicenseRef-kunnus-GPL-2-or-BSD-like-with-advertising-clause" +
-		" AND (libpng OR Apache-2.0 OR BSD-3-clause) AND Apache-2.0"
+		" AND (Libpng OR Apache-2.0 OR BSD-3-Clause) AND Apache-2.0"
 	if lc.Expression != want {
 		t.Errorf("expression =\n  %q\nwant\n  %q", lc.Expression, want)
 	}
