@@ -1,3 +1,9 @@
-# npm — sourced from node_modules/left-pad in package-lock.json.
-purl pkg:npm/left-pad@1.3.0?source=PUBLIC_REGISTRY
+# npm — sourced from package-lock.json. Two installed packages, each carrying
+# its sha512 integrity as a component hash, and one lockfile-mined dependency
+# edge express-lite → left-pad (asserted by the binary e2e tier).
+# scalibr stamps npm purls with a scalibr-specific ?source=... qualifier;
+# sbom.normalizePURL strips it, so the emitted purls stay qualifier-free.
+purl pkg:npm/left-pad@1.3.0
 cpe  cpe:2.3:a:left-pad:left-pad:1.3.0:*:*:*:*:*:*:*
+purl pkg:npm/express-lite@1.9.1
+cpe  cpe:2.3:a:express-lite:express-lite:1.9.1:*:*:*:*:*:*:*

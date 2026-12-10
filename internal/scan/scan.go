@@ -106,6 +106,7 @@ func resultFrom(res *scalibr.ScanResult) *Result {
 		)
 	}
 	backfillKernelModulePURLs(res.Inventory)
+	res.Inventory = expandPyprojectDeclarations(res.Inventory)
 	return &Result{
 		Inventory:      res.Inventory,
 		PluginStatuses: res.PluginStatus,

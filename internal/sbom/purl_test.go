@@ -1,4 +1,4 @@
-// ABOUTME: Tests for normalizePURL — decoding the escaped namespace separator while leaving version/qualifiers intact.
+// ABOUTME: Tests for normalizePURL — decoding the escaped namespace separator and dropping scalibr's npm-only source qualifier.
 package sbom
 
 import "testing"
@@ -15,9 +15,24 @@ func TestNormalizePURL(t *testing.T) {
 			want: "pkg:npm/%40isaacs/cliui@8.0.2",
 		},
 		{
-			name: "npm scoped with qualifiers preserved",
+			name: "npm scalibr source qualifier dropped",
+			in:   "pkg:npm/left-pad@1.3.0?source=PUBLIC_REGISTRY",
+			want: "pkg:npm/left-pad@1.3.0",
+		},
+		{
+			name: "npm scoped with source qualifier dropped",
 			in:   "pkg:npm/%40npmcli%2Farborist@7.5.4?source=UNKNOWN",
-			want: "pkg:npm/%40npmcli/arborist@7.5.4?source=UNKNOWN",
+			want: "pkg:npm/%40npmcli/arborist@7.5.4",
+		},
+		{
+			name: "npm non-source qualifiers preserved",
+			in:   "pkg:npm/left-pad@1.3.0?source=PUBLIC_REGISTRY&arch=amd64",
+			want: "pkg:npm/left-pad@1.3.0?arch=amd64",
+		},
+		{
+			name: "source qualifier on non-npm purl preserved",
+			in:   "pkg:golang/example.com/mod@1.0.0?source=VCS",
+			want: "pkg:golang/example.com/mod@1.0.0?source=VCS",
 		},
 		{
 			name: "composer vendor/package",

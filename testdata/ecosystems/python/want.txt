@@ -6,9 +6,9 @@
 #
 # python/pyprojecttoml no longer emits [project.dependencies] as packages —
 # upstream now reports the project named in [project] as a single package
-# carrying the declared ranges in its Metadata. That self-component duplicates
-# the SBOM root and is dropped by sbom.suppressManifestSelfComponents, so this
-# fixture lists no purl for it.
+# carrying the declared ranges in its Metadata. kunnus expands those back into
+# declared-range components (sbom.expandPyprojectDeclarations, below), and the
+# self-component itself is dropped by sbom.suppressManifestSelfComponents.
 #
 # Fixture provenance — both new files are real, from the projects that generated
 # them:
@@ -40,5 +40,26 @@ cpe  cpe:2.3:a:packaging:packaging:26.2:*:*:*:*:*:*:*
 purl pkg:pypi/pyproject-hooks@1.2.0
 cpe  cpe:2.3:a:pyproject-hooks:pyproject-hooks:1.2.0:*:*:*:*:*:*:*
 
-# python/pyprojecttoml contributes no want entries: its only package is the
-# project itself (see the header note), suppressed as a self-component.
+# python/pyprojecttoml — the extractor now emits only the project itself and
+# carries [project.dependencies] in its Metadata; sbom.expandPyprojectDeclarations
+# turns them back into components at the lowest version each constraint admits
+# (">=1.9.0" becomes 1.9.0). The self-component is dropped separately
+# (sbom.suppressManifestSelfComponents).
+purl pkg:pypi/blinker@1.9.0
+cpe  cpe:2.3:a:blinker:blinker:1.9.0:*:*:*:*:*:*:*
+purl pkg:pypi/click@8.1.3
+cpe  cpe:2.3:a:click:click:8.1.3:*:*:*:*:*:*:*
+purl pkg:pypi/itsdangerous@2.2.0
+cpe  cpe:2.3:a:itsdangerous:itsdangerous:2.2.0:*:*:*:*:*:*:*
+purl pkg:pypi/jinja2@3.1.2
+cpe  cpe:2.3:a:jinja2:jinja2:3.1.2:*:*:*:*:*:*:*
+purl pkg:pypi/markupsafe@2.1.1
+cpe  cpe:2.3:a:markupsafe:markupsafe:2.1.1:*:*:*:*:*:*:*
+purl pkg:pypi/werkzeug@3.1.0
+cpe  cpe:2.3:a:werkzeug:werkzeug:3.1.0:*:*:*:*:*:*:*
+# [project.optional-dependencies]: an extra's pinned floor, and a bare
+# requirement — which yields a versionless purl and a wildcard-version cpe.
+purl pkg:pypi/asgiref@3.2
+cpe  cpe:2.3:a:asgiref:asgiref:3.2:*:*:*:*:*:*:*
+purl pkg:pypi/python-dotenv
+cpe  cpe:2.3:a:python-dotenv:python-dotenv:*:*:*:*:*:*:*:*

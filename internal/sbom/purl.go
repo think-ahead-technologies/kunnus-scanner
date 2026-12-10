@@ -31,16 +31,21 @@ func normalizePURLsCDX(bom *cyclonedx.BOM) {
 }
 
 // normalizePURL rewrites a scalibr-emitted purl into the conventional form,
-// decoding two over-escaped separators while leaving qualifiers and subpath
-// untouched:
+// decoding two over-escaped separators and dropping one scalibr-specific
+// qualifier:
 //
 //   - in the path ("pkg:type/namespace/name"), %2F → "/" so a namespaced
 //     package's namespace is a distinct segment (npm @scope, composer vendor);
 //   - in the version (after "@"), %3A → ":" so a Debian epoch reads "1:2.41-5",
-//     matching the purl-spec deb example rather than "1%3A2.41-5".
+//     matching the purl-spec deb example rather than "1%3A2.41-5";
+//   - for npm purls, the "source" qualifier is dropped: scalibr stamps every npm
+//     package with "?source=PUBLIC_REGISTRY" (or similar), which is not a
+//     purl-spec qualifier. Keeping it would break every purl-keyed join against
+//     lockfile-mined data (hashes, dependency edges) and change the component
+//     identity the platform sees across SBOM series.
 //
-// Qualifiers (after "?") and subpath (after "#") keep their encoding, since a
-// %2F or %3A there is meaningful data, not a separator.
+// All other qualifiers (after "?") and the subpath (after "#") keep their
+// encoding, since a %2F or %3A there is meaningful data, not a separator.
 func normalizePURL(purl string) string {
 	// Peel off qualifiers/subpath first so we never rewrite their contents.
 	tail := ""
@@ -56,5 +61,32 @@ func normalizePURL(purl string) string {
 	path = strings.ReplaceAll(path, "%2f", "/")
 	version = strings.ReplaceAll(version, "%3A", ":")
 	version = strings.ReplaceAll(version, "%3a", ":")
+	if strings.HasPrefix(path, "pkg:npm/") {
+		tail = dropQualifier(tail, "source")
+	}
 	return path + version + tail
+}
+
+// dropQualifier removes one "key=value" qualifier from a purl tail
+// ("?k1=v1&k2=v2#subpath"), keeping any other qualifiers and the subpath.
+// A tail without a qualifier section is returned unchanged.
+func dropQualifier(tail, key string) string {
+	i := strings.IndexByte(tail, '?')
+	if i < 0 {
+		return tail
+	}
+	quals, sub := tail[i+1:], ""
+	if j := strings.IndexByte(quals, '#'); j >= 0 {
+		quals, sub = quals[:j], quals[j:]
+	}
+	kept := make([]string, 0, strings.Count(quals, "&")+1)
+	for _, q := range strings.Split(quals, "&") {
+		if k, _, _ := strings.Cut(q, "="); k != key {
+			kept = append(kept, q)
+		}
+	}
+	if len(kept) == 0 {
+		return sub
+	}
+	return "?" + strings.Join(kept, "&") + sub
 }

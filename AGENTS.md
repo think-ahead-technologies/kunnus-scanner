@@ -238,21 +238,28 @@ in `obj/` also covers the directory above it. A project using a custom output
 path simply gets no suppression, which lists a dependency twice rather than
 losing one.
 
-Python's declaring extractor is `python/requirements` over any
-`*requirements*.txt`; it reports a constraint's floor as the version
-(`>=1.9.0` → `1.9.0`) or no version at all for a bare requirement, so its output
-is a manifest under the same rule. `python/pyprojecttoml` no longer emits
-`[project.dependencies]` as packages: upstream now reports the project named in
-`[project]` as a single package carrying the declared ranges in its
-`Metadata`. That self-component duplicates the SBOM root, so
-`sbom.suppressManifestSelfComponents` (an encode stage right before
-`suppressResolvedDeclarations`) drops a component only when *every* package
-behind its purl carries `pyprojecttoml.Metadata` — a lock that genuinely pins
-the same name and version keeps its component. `pyproject.toml` stays a
+Python's declaring extractors are `python/requirements` over any
+`*requirements*.txt` and — post-scan — `scan.expandPyprojectDeclarations`
+(`internal/scan/pyprojectdeps.go`), which expands the `pyprojecttoml.Metadata`
+of every pyproject.toml package back into declared-range packages. Both report
+a constraint's floor as the version (`>=1.9.0` → `1.9.0`) or no version at all
+for a bare requirement, so both are manifests under the same rule.
+`python/pyprojecttoml` itself no longer emits `[project.dependencies]` as
+packages: upstream reports the project named in `[project]` as a single package
+carrying the declared ranges in its `Metadata`. That self-component duplicates
+the SBOM root, so `sbom.suppressManifestSelfComponents` (an encode stage right
+before `suppressResolvedDeclarations`) drops a component only when *every*
+package behind its purl carries `pyprojecttoml.Metadata` — a lock that genuinely
+pins the same name and version keeps its component. `pyproject.toml` stays a
 detection marker and a manifest name in `declaredRule`. On the resolved side
 `pylock.toml` (PEP 751) joins the four tool-specific locks; it is a resolved
 lockfile like the others, so it both supersedes declarations in its own
 directory and contributes wheel digests through `HashParsers`.
+
+scalibr now stamps every npm purl with a scalibr-specific `?source=...`
+qualifier (not a purl-spec key). `sbom.normalizePURL` strips it for npm purls,
+so lockfile-mined hashes and dependency edges (keyed by the plain purl) still
+bind and the component identity stays stable across SBOM series.
 
 The other 20 ecosystems were audited and need nothing: their manifest-side
 extractor reports *installed state* rather than declared ranges
