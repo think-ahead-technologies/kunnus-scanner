@@ -15,8 +15,12 @@ else
 	echo "ok=false" >> "$GITHUB_OUTPUT"
 fi
 
+# A random delimiter: the log is upstream-controlled output, so a fixed marker
+# could be echoed by a test to end the value early and append its own outputs
+# (an "ok=true" after it would open a broken bump as a green PR).
+delim="VERIFY_EOF_$(openssl rand -hex 16)"
 {
-	echo "log<<__VERIFY_EOF__"
+	echo "log<<$delim"
 	echo "$log" | tail -40
-	echo "__VERIFY_EOF__"
+	echo "$delim"
 } >> "$GITHUB_OUTPUT"
