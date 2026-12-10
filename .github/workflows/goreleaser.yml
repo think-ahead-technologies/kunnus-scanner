@@ -113,6 +113,11 @@ jobs:
             exit 1
           fi
           cat "${RUNNER_TEMP}/binaries.tsv"
+      # Licence coverage is verified inside GoReleaser itself (builds.hooks.post
+      # in .goreleaser.yml): each just-built binary is checked against the
+      # _build/THIRD_PARTY_LICENSES set collected by the before-hook, before
+      # archives, images or registry tags are published. No post-publish check
+      # here — a failure there could no longer retract a pushed image tag.
       - name: Export the released source tree
         # git archive gives the scanner the tagged source alone — the working
         # tree also holds goreleaser's dist/, whose binaries and archives are
@@ -204,12 +209,14 @@ jobs:
       - name: Collect attestation subjects
         # goreleaser's checksum file covers the archives and the .deb/.rpm
         # packages; the SBOMs ship beside them, so they are subjects too. The
-        # published checksum file itself is left untouched.
+        # published checksum file itself is left untouched, but its own digest
+        # is a subject so the whole set is covered end to end.
         env:
           CHECKSUMS: ${{ steps.artifacts.outputs.checksums }}
         run: |
           set -euo pipefail
           cp "$CHECKSUMS" subjects.txt
+          sha256sum "$CHECKSUMS" >> subjects.txt
           sha256sum kunnus_sbom.cdx.json >> subjects.txt
           (cd binary-sboms && sha256sum -- *.cdx.json) >> subjects.txt
       - name: Attest release artifacts
