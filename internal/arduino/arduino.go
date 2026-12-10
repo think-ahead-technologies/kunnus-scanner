@@ -5,6 +5,7 @@ package arduino
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
 
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
@@ -76,7 +78,11 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	var specs []pkgSpec
 	if strings.EqualFold(path.Base(input.Path), libraryPropertiesName) {
-		if p := parseLibraryProperties(input.Reader); p != nil {
+		p, err := parseLibraryProperties(input.Reader)
+		if err != nil {
+			slog.Warn("arduino library.properties read failed; metadata may be incomplete", "path", input.Path, "err", err)
+		}
+		if p != nil {
 			specs = []pkgSpec{*p}
 		}
 	} else {
@@ -111,9 +117,14 @@ type pkgSpec struct {
 // above version would otherwise end the parse and leave the library silently
 // versionless. Sizing the two bounds together means no line inside an
 // acceptable file can be too long to read.
-func parseLibraryProperties(r io.Reader) *pkgSpec {
+//
+// The read itself is bounded by safeio rather than io.LimitReader: a file
+// past the bound fails with safeio.ErrTooLarge instead of ending the parse at
+// the cutoff. A spec whose last line may have been cut mid-field must not be
+// emitted, so an oversized file yields no package at all.
+func parseLibraryProperties(r io.Reader) (*pkgSpec, error) {
 	var spec pkgSpec
-	sc := bufio.NewScanner(io.LimitReader(r, maxFileBytes))
+	sc := bufio.NewScanner(safeio.LimitReader(r, maxFileBytes))
 	sc.Buffer(make([]byte, 0, 4096), maxFileBytes)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -131,15 +142,18 @@ func parseLibraryProperties(r io.Reader) *pkgSpec {
 			spec.version = strings.TrimSpace(value)
 		}
 	}
-	// No line inside an acceptable file can overrun the buffer, so this is a
-	// read error rather than a truncation — the spec is partial either way.
 	if err := sc.Err(); err != nil {
-		slog.Warn("arduino library.properties read failed; metadata may be incomplete", "err", err)
+		if errors.Is(err, safeio.ErrTooLarge) {
+			return nil, err
+		}
+		// A read error partway through leaves a partial spec that is still
+		// better than none; the caller records the failure and emits it.
+		return &spec, err
 	}
 	if spec.name == "" {
-		return nil
+		return nil, nil
 	}
-	return &spec
+	return &spec, nil
 }
 
 // sketchProject mirrors the sketch.yaml fields the parser reads: per-profile

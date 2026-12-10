@@ -87,7 +87,12 @@ func (*Enricher) Enrich(_ context.Context, input *enricher.ScanInput, inv *inven
 			}
 			continue
 		}
-		if lics := licensesFromCopyright(data); len(lics) > 0 {
+		if lics, depErr := licensesFromCopyright(data); depErr != nil {
+			slog.Warn("debian copyright truncated; declared licences may be missing", "path", name, "err", depErr)
+			if len(lics) > 0 {
+				p.Licenses = lics
+			}
+		} else if len(lics) > 0 {
 			p.Licenses = lics
 		}
 	}
@@ -102,15 +107,19 @@ func (*Enricher) Enrich(_ context.Context, input *enricher.ScanInput, inv *inven
 //  3. only if neither is present, the probabilistic full-text classifier.
 //
 // The classifier never overrides a structured result, and most copyrights are
-// resolved by steps 1–2 without it.
-func licensesFromCopyright(data []byte) []string {
-	if lics := parseDEP5(data); len(lics) > 0 {
-		return lics
+// resolved by steps 1–2 without it. A non-nil error reports that the DEP-5
+// read was cut short (a line past the token cap); it is returned alongside the
+// licences read so far — partial declarations are better than none — and the
+// caller records it with the file's path.
+func licensesFromCopyright(data []byte) ([]string, error) {
+	lics, err := parseDEP5(data)
+	if len(lics) > 0 {
+		return lics, err
 	}
 	if lics := commonLicensePointers(data); len(lics) > 0 {
-		return lics
+		return lics, err
 	}
-	return license.Classify(data)
+	return license.Classify(data), err
 }
 
 // commonLicenseRe captures the licence name from a /usr/share/common-licenses/
@@ -162,7 +171,13 @@ var commonLicenseToSPDX = map[string]string{
 // paragraphs and the standalone licence paragraphs), maps Debian short names to
 // SPDX, deduplicates, and preserves first-seen order. Returns nil for a free-text
 // copyright with no machine-readable License field.
-func parseDEP5(data []byte) []string {
+//
+// A line past the token cap ends the scan; the licences read so far are
+// returned alongside the scanner error, and any License field below the cutoff
+// goes unread — the caller records the cut-short read (falling through to the
+// probabilistic classifier otherwise looks identical to a copyright that
+// declared nothing).
+func parseDEP5(data []byte) ([]string, error) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	seen := make(map[string]bool)
@@ -182,14 +197,7 @@ func parseDEP5(data []byte) []string {
 		seen[id] = true
 		out = append(out, id)
 	}
-	// A line past the token cap ends the scan. Any License field below it goes
-	// unread and licensesFromCopyright falls through to the probabilistic
-	// classifier, which looks identical to a copyright that declared nothing —
-	// so record that the structured read was cut short.
-	if err := sc.Err(); err != nil {
-		slog.Warn("debian copyright truncated; declared licences may be missing", "err", err)
-	}
-	return out
+	return out, sc.Err()
 }
 
 // debianToSPDX maps a DEP-5 licence short name to an SPDX identifier. Debian's

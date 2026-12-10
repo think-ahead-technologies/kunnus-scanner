@@ -22,7 +22,7 @@ func FuzzParseLibraryProperties(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, data string) {
-		if p := parseLibraryProperties(strings.NewReader(data)); p != nil && p.name == "" {
+		if p, _ := parseLibraryProperties(strings.NewReader(data)); p != nil && p.name == "" {
 			t.Fatalf("parseLibraryProperties(%q) returned spec with empty name", data)
 		}
 	})

@@ -4,6 +4,7 @@ package arduino
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	scalibrfs "github.com/google/osv-scalibr/fs"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/stats"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // libraryProperties is a real-shaped Arduino library metadata file (the
@@ -115,7 +118,10 @@ func TestParseLibraryProperties(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			p := parseLibraryProperties(strings.NewReader(tc.src))
+			p, err := parseLibraryProperties(strings.NewReader(tc.src))
+			if err != nil {
+				t.Fatalf("parseLibraryProperties(%q) unexpected error: %v", tc.name, err)
+			}
 			if tc.wantName == "" {
 				if p != nil {
 					t.Fatalf("parseLibraryProperties = %+v, want nil", p)
@@ -126,6 +132,58 @@ func TestParseLibraryProperties(t *testing.T) {
 				t.Fatalf("parseLibraryProperties = %+v, want %s@%s", p, tc.wantName, tc.wantVer)
 			}
 		})
+	}
+}
+
+// TestParseLibraryProperties_BoundIsExplicit proves the safeio bound: an input
+// past maxFileBytes fails with ErrTooLarge and yields no spec at all — a
+// version whose line the cutoff fell inside must never reach an SBOM — while a
+// file exactly at the bound still parses in full.
+func TestParseLibraryProperties_BoundIsExplicit(t *testing.T) {
+	over := "name=Servo\nversion=1.2.3\n#" + strings.Repeat("x", maxFileBytes)
+	p, err := parseLibraryProperties(strings.NewReader(over))
+	if !errors.Is(err, safeio.ErrTooLarge) {
+		t.Fatalf("oversized input: err = %v, want safeio.ErrTooLarge", err)
+	}
+	if p != nil {
+		t.Fatalf("oversized input: spec = %+v, want none (a cut-off field must not be emitted)", p)
+	}
+
+	exact := "name=Servo\nversion=1.2.3\n" + strings.Repeat("#", maxFileBytes-len("name=Servo\nversion=1.2.3\n"))
+	p, err = parseLibraryProperties(strings.NewReader(exact))
+	if err != nil {
+		t.Fatalf("input exactly at the bound: unexpected error %v", err)
+	}
+	if p == nil || p.name != "Servo" || p.version != "1.2.3" {
+		t.Fatalf("input exactly at the bound: spec = %+v, want Servo@1.2.3", p)
+	}
+}
+
+// errReader yields data once, then fails — a read error partway through a
+// library.properties, as an abstract FS would report it.
+type errReader struct {
+	data string
+	done bool
+}
+
+func (r *errReader) Read(p []byte) (int, error) {
+	if r.done {
+		return 0, errors.New("io failure")
+	}
+	r.done = true
+	return copy(p, r.data), nil
+}
+
+// TestParseLibraryProperties_ReadErrorKeepsPartialSpec proves the non-size
+// error path: the fields read before the failure are kept (better than none)
+// and returned alongside the error for the caller to record.
+func TestParseLibraryProperties_ReadErrorKeepsPartialSpec(t *testing.T) {
+	p, err := parseLibraryProperties(&errReader{data: "name=Servo\n"})
+	if err == nil {
+		t.Fatal("read error was swallowed")
+	}
+	if p == nil || p.name != "Servo" || p.version != "" {
+		t.Fatalf("spec = %+v, want partial Servo with no version", p)
 	}
 }
 
@@ -219,8 +277,11 @@ func writeFile(t *testing.T, path, data string) {
 // "paragraph" value above version leaves the library versionless — silently, and
 // a versionless component matches no advisory.
 func TestParseLibraryProperties_LongLineDoesNotTruncate(t *testing.T) {
-	got := parseLibraryProperties(strings.NewReader(
+	got, err := parseLibraryProperties(strings.NewReader(
 		"name=ArduinoJson\nparagraph=" + strings.Repeat("x", 100*1024) + "\nversion=7.2.0\n"))
+	if err != nil {
+		t.Fatalf("parseLibraryProperties unexpected error: %v", err)
+	}
 	if got == nil {
 		t.Fatal("parseLibraryProperties = nil, want a spec")
 	}
