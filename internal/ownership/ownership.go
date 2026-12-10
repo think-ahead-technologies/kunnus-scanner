@@ -33,12 +33,17 @@ const maxRPMDBBytes = 1 << 30 // 1 GiB
 // or one jsonwall object — so 1 MiB is headroom, not a target.
 const maxRecordBytes = 1 << 20
 
+// recordScannerInitialBytes is the scanner's starting buffer, bufio's own 64 KiB
+// default. It grows on demand up to maxRecordBytes, so it only sets the first
+// allocation; real databases never need more.
+const recordScannerInitialBytes = 64 << 10
+
 // newRecordScanner returns a line scanner over data with the record cap in
 // place. Shared by the three database parsers, whose token-size needs are the
 // same and whose failure mode when it is missed is the same.
 func newRecordScanner(data []byte) *bufio.Scanner {
 	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64*1024), maxRecordBytes)
+	sc.Buffer(make([]byte, 0, recordScannerInitialBytes), maxRecordBytes)
 	return sc
 }
 
