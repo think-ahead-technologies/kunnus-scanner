@@ -40,6 +40,7 @@ dockers_v2:
       - "nightly"
     extra_files:
       - LICENSE
+      - NOTICE
       - _build/THIRD_PARTY_LICENSES
     labels:
       "org.opencontainers.image.title": "kunnus"
