@@ -21,12 +21,21 @@ var tempDirEnv = []string{"TMPDIR", "TMP", "TEMP"}
 // removal covers them all. That matters because --timeout and Ctrl-C abandon
 // the planning goroutine rather than wait for it: the process exits while it
 // may still be writing, before any cleanup of its own can run. Removing the
-// directory is the one cleanup that does not depend on that goroutine. A file
-// it creates after the removal fails, since the directory is gone, so nothing
-// can be left behind later either.
+// directory is the one cleanup that does not depend on that goroutine.
 //
-// On Windows a file that is still open cannot be deleted, so a file the
-// abandoned goroutine holds open survives there.
+// That goroutine may still be creating files during the removal. Deleting the
+// directory in place would race it: os.RemoveAll lists and deletes entries and
+// then removes the directory, so a file created in between leaves the
+// directory behind, and a steady stream of new files keeps it from finishing.
+// Cleanup therefore first renames the directory to a name no one else knows.
+// The rename is atomic: a file created before it moves along and is deleted
+// with the rest, and any create after it fails, because the path os.TempDir
+// names no longer exists. Nothing can then be added to the renamed directory,
+// so removing it terminates and leaves nothing behind.
+//
+// On Windows a directory holding an open file can be neither renamed nor fully
+// deleted, so a file the abandoned goroutine holds open survives there; the
+// in-place removal still deletes everything else.
 //
 // If the directory cannot be created, the process keeps the inherited temp
 // directory and cleanup does nothing.
@@ -42,8 +51,14 @@ func usePrivateTempDir() (cleanup func()) {
 		}
 	}
 	return func() {
-		if err := os.RemoveAll(dir); err != nil {
-			slog.Warn("temp directory not fully removed", "path", dir, "err", err)
+		doomed := dir + ".removing"
+		if err := os.Rename(dir, doomed); err != nil {
+			// Windows refuses to rename a directory with an open file inside;
+			// remove what can be removed in place.
+			doomed = dir
+		}
+		if err := os.RemoveAll(doomed); err != nil {
+			slog.Warn("temp directory not fully removed", "path", doomed, "err", err)
 		}
 	}
 }
