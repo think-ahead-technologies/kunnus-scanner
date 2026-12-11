@@ -7,6 +7,7 @@ package main
 
 import (
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -34,30 +35,37 @@ func TestUsePrivateTempDir_RemovesFileStillOpen(t *testing.T) {
 // os.RemoveAll lists and deletes the entries, then removes the directory: a
 // file created in between makes that last step fail and leaves the directory
 // behind, and a writer that keeps creating files keeps it from finishing at
-// all. The writer here creates files as fast as it can for the whole cleanup.
+// all. The writers here create files as fast as they can for the whole cleanup.
 func TestUsePrivateTempDir_RemovedWhileAWriterKeepsCreatingFiles(t *testing.T) {
 	for i := 0; i < 50; i++ {
 		parent := isolatedTempEnv(t)
 		cleanup := usePrivateTempDir()
 
-		started := make(chan struct{})
-		stopped := make(chan struct{})
-		go func() {
-			defer close(stopped)
-			for n := 0; ; n++ {
-				f, err := os.CreateTemp("", "image-blob-*")
-				if err != nil {
-					return // the directory is gone: nothing more can land in it
+		// Several writers, so that creates are in flight at the moment of the
+		// rename: one that looked the directory up before the rename lands in
+		// the renamed directory after it.
+		const writers = 8
+		var started, stopped sync.WaitGroup
+		started.Add(writers)
+		stopped.Add(writers)
+		for w := 0; w < writers; w++ {
+			go func() {
+				defer stopped.Done()
+				for n := 0; ; n++ {
+					f, err := os.CreateTemp("", "image-blob-*")
+					if n == 0 {
+						started.Done()
+					}
+					if err != nil {
+						return // the directory is gone: nothing more can land in it
+					}
+					_ = f.Close()
 				}
-				_ = f.Close()
-				if n == 0 {
-					close(started)
-				}
-			}
-		}()
-		<-started
+			}()
+		}
+		started.Wait()
 		done := make(chan struct{})
-		go func() { cleanup(); <-stopped; close(done) }()
+		go func() { cleanup(); stopped.Wait(); close(done) }()
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
