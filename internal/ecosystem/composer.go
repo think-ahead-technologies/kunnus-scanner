@@ -137,7 +137,9 @@ func parseComposerLock(r io.Reader) (license.Map, error) {
 		if p.Name == "" || p.Version == "" {
 			continue
 		}
-		for _, l := range p.License {
+		// composer defines a licence array as a choice ("dual licensed"),
+		// so several values become one OR expression.
+		for _, l := range licenseAlternatives(p.License) {
 			out.Add(composerPURL(p.Name, p.Version), l)
 		}
 	}

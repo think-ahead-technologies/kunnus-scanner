@@ -30,9 +30,9 @@ func TestParseComposerLock(t *testing.T) {
 
 	want := map[string][]string{
 		"pkg:composer/psr/log@3.0.0":           {"MIT"},
-		"pkg:composer/vendor/multi@1.2.3":      {"MIT", "Apache-2.0"},
-		"pkg:composer/vendor/strlicense@2.0.0": {"BSD-3-Clause"}, // string form, not array
-		"pkg:composer/phpunit/phpunit@10.0.0":  {"BSD-3-Clause"}, // packages-dev included
+		"pkg:composer/vendor/multi@1.2.3":      {"MIT OR Apache-2.0"}, // an array is a choice
+		"pkg:composer/vendor/strlicense@2.0.0": {"BSD-3-Clause"},      // string form, not array
+		"pkg:composer/phpunit/phpunit@10.0.0":  {"BSD-3-Clause"},      // packages-dev included
 	}
 	for purl, wantLics := range want {
 		if !reflect.DeepEqual(got[purl], wantLics) {

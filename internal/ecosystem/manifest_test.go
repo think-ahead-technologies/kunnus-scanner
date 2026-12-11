@@ -32,11 +32,13 @@ func TestParseWheelMetadataLicense(t *testing.T) {
 				"Classifier: License :: OSI Approved :: MIT License\n",
 			[]string{"Apache-2.0"},
 		},
-		"classifiers mapped to spdx": {
+		// Several licence classifiers almost always mean dual licensing, and
+		// OR never states more obligations than the author did.
+		"classifiers mapped to spdx, joined as alternatives": {
 			"Metadata-Version: 2.1\nName: x\n" +
 				"Classifier: License :: OSI Approved :: MIT License\n" +
 				"Classifier: License :: OSI Approved :: Apache Software License\n",
-			[]string{"MIT", "Apache-2.0"},
+			[]string{"MIT OR Apache-2.0"},
 		},
 		"free-text license fallback": {
 			"Metadata-Version: 2.1\nName: x\nLicense: BSD-3-Clause\n",
@@ -69,8 +71,9 @@ func TestParsePackageJSONLicense(t *testing.T) {
 		"modern string":   {`{"name":"x","version":"1","license":"MIT"}`, []string{"MIT"}},
 		"spdx expression": {`{"license":"(MIT OR Apache-2.0)"}`, []string{"(MIT OR Apache-2.0)"}},
 		"legacy object":   {`{"license":{"type":"BSD-3-Clause","url":"x"}}`, []string{"BSD-3-Clause"}},
-		"legacy array":    {`{"licenses":[{"type":"MIT"},{"type":"Apache-2.0"}]}`, []string{"MIT", "Apache-2.0"}},
-		"none":            {`{"name":"x","version":"1"}`, nil},
+		// npm's legacy array listed alternatives; npm replaced it with an OR expression.
+		"legacy array": {`{"licenses":[{"type":"MIT"},{"type":"Apache-2.0"}]}`, []string{"MIT OR Apache-2.0"}},
+		"none":         {`{"name":"x","version":"1"}`, nil},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
