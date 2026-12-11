@@ -406,7 +406,10 @@ jobs:
               echo "::error::platform component id for ${file} is not configured"
               return 1
             fi
-            docker run --rm -v "${PWD}/sboms:/sboms:ro" -e KUNNUS_API_KEY \
+            # GITHUB_ACTIONS is passed through so the scanner labels the
+            # upload github_action, as docs/cli.md tells container users to
+            # do; the container sees no other runner variable.
+            docker run --rm -v "${PWD}/sboms:/sboms:ro" -e KUNNUS_API_KEY -e GITHUB_ACTIONS \
               "$SCANNER" upload --component-id "$component" "/sboms/${file}" > /dev/null
             echo "uploaded ${file}"
           }
