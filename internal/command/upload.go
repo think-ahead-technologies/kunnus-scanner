@@ -135,9 +135,22 @@ func detectUploadSource(getenv func(string) string) string {
 		return "gitlab_ci"
 	case getenv("JENKINS_URL") != "":
 		return "jenkins"
-	case getenv("CI") != "":
+	case ciEnabled(getenv("CI")):
 		return "other_ci"
 	default:
 		return upload.DefaultSource
+	}
+}
+
+// ciEnabled reports whether a CI variable's value says "running in CI". Any
+// value counts except an empty one and an explicit false ("false", "0"),
+// which local scripts and tools such as Create React App set to mean the
+// opposite.
+func ciEnabled(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "false", "0":
+		return false
+	default:
+		return true
 	}
 }
