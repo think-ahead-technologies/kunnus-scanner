@@ -25,5 +25,8 @@ and versions compiled into a binary can be listed with:
 
   go version -m kunnus
 
+The licence and notice texts of those modules ship with every archive, package
+and container image as THIRD_PARTY_LICENSES.
+
 The container image additionally contains the packages of its base image
-(golang:alpine) under their respective licences.
+(gcr.io/distroless/static-debian13) under their respective licences.
