@@ -187,19 +187,21 @@ For a tarball, the SBOM's root component is named after the file's base name
 (`image.tar`), never the local path you typed. For registry and docker
 references the reference itself is the name.
 
-**Temporary files.** Scanning an image unpacks its file contents into a single
-temporary file in the system temp directory (`$TMPDIR`, `%TEMP%` on Windows),
-named `image-blob-*`. kunnus removes it when the scan ends — on success, on
-error, and on Ctrl-C / SIGTERM. Only a hard kill (`SIGKILL`, out-of-memory
-kill, power loss) or a second Ctrl-C can leave it behind; it is private to
-the user who ran the scan (mode 0600) and safe to delete.
+**Temporary files.** Each kunnus run creates a private directory `kunnus-*` in
+the system temp directory (`$TMPDIR`, `%TMP%`/`%TEMP%` on Windows) and puts
+every temporary file of the run inside it. Scanning an image unpacks its file
+contents into one of them, named `image-blob-*`. With `--source docker`, the
+image is first exported from the daemon as a full `docker save` tarball there
+too, named after the image (e.g. `myapp_dev.tar…`), which is as large as the
+whole image.
 
-With `--source docker`, the image is first exported from the daemon as a
-full `docker save` tarball in the same temp directory, named after the
-image (e.g. `myapp_dev.tar…`), and deleted once it is unpacked. Pulling and
-unpacking the image is not interruptible: Ctrl-C during that step takes
-effect once it finishes. A hard kill during it leaves that tarball, which is
-as large as the whole image, behind as well.
+kunnus removes the directory, with everything in it, when the run ends: on
+success, on error, on `--timeout`, and on Ctrl-C / SIGTERM, including while an
+image is still being pulled or unpacked. Only a hard kill (`SIGKILL`,
+out-of-memory kill, power loss) or a second Ctrl-C can leave it behind. It is
+private to the user who ran the scan and safe to delete. On Windows, a file
+that is still being written at the moment of a timeout or Ctrl-C cannot be
+deleted and may remain.
 
 ## `kunnus upload <sbom-file>`
 

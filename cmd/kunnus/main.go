@@ -1,5 +1,5 @@
 // ABOUTME: Entry point for the kunnus CLI binary.
-// ABOUTME: Wires signal handling and delegates everything else to internal/command.
+// ABOUTME: Wires signal handling and the private temp directory, and delegates everything else to internal/command.
 package main
 
 import (
@@ -32,5 +32,9 @@ func run() int {
 		<-ctx.Done()
 		stop()
 	}()
+	// A timed-out or interrupted scan abandons its planning goroutine, which
+	// may still be writing temp files when the process exits; removing the
+	// whole private directory is what cleans those up.
+	defer usePrivateTempDir()()
 	return command.Run(ctx, os.Args, commit, date)
 }
