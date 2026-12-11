@@ -14,7 +14,9 @@
 //  1. apk / rpm package databases — scalibr's own extractors surface these for
 //     free; they arrive already in the inventory as pkg.Licenses.
 //  2. deps.dev — the opt-in online enricher (mode.AddOnlineLicenses). Off by
-//     default; the only source that touches the network.
+//     default; the only source that touches the network. It only fills gaps: a
+//     licence another source already put on the package is kept
+//     (mode.keepLocalLicenses), since scalibr's enricher would replace it.
 //  3. per-package manifests of *installed* packages — node_modules/<p>/package.json,
 //     a wheel's METADATA, a JAR's pom.xml, a .rockspec, a .gemspec. scalibr reads
 //     these files to find the package but drops the licence field; the

@@ -3,11 +3,15 @@
 package mode
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/google/osv-scalibr/clients/datasource"
 	"github.com/google/osv-scalibr/depsdev"
+	"github.com/google/osv-scalibr/enricher"
 	licenseenricher "github.com/google/osv-scalibr/enricher/license"
+	"github.com/google/osv-scalibr/extractor"
+	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
 
 	"github.com/think-ahead/kunnus-scanner/internal/debiancopyright"
@@ -51,7 +55,7 @@ func OnlineLicenseEnricher(ov Overrides) (plugin.Plugin, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connect licence API %q: %w", addr, err)
 	}
-	return &licenseenricher.Enricher{Client: client}, nil
+	return keepLocalLicenses(&licenseenricher.Enricher{Client: client}), nil
 }
 
 // AddOnlineLicenses appends the deps.dev licence enricher to plugins and widens
@@ -69,4 +73,33 @@ func AddOnlineLicenses(plugins []plugin.Plugin, caps *plugin.Capabilities, ov Ov
 	}
 	caps.Network = plugin.NetworkOnline
 	return append(plugins, enr), nil
+}
+
+// keepLocalLicenses wraps the deps.dev enricher so it only fills gaps. scalibr's
+// enricher treats deps.dev as the source of truth and replaces any licence a
+// package already carries; every such licence was read from the scanned tree
+// (a package database, the package's own manifest, a copyright file), which is
+// the package's own statement and wins over a registry lookup. The wrapper
+// keeps the inner enricher's name, version and requirements, so capability
+// filtering and enricher ordering are unchanged.
+func keepLocalLicenses(inner enricher.Enricher) enricher.Enricher {
+	return localLicensesFirst{inner}
+}
+
+type localLicensesFirst struct {
+	enricher.Enricher
+}
+
+func (e localLicensesFirst) Enrich(ctx context.Context, input *enricher.ScanInput, inv *inventory.Inventory) error {
+	local := make(map[*extractor.Package][]string)
+	for _, p := range inv.Packages {
+		if p != nil && len(p.Licenses) > 0 {
+			local[p] = p.Licenses
+		}
+	}
+	err := e.Enricher.Enrich(ctx, input, inv)
+	for p, lics := range local {
+		p.Licenses = lics
+	}
+	return err
 }
