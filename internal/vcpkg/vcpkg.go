@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"path"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Name is the scalibr plugin name for the vcpkg extractor. It is a
@@ -63,7 +65,10 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // for carries only type, name and version). A malformed manifest yields no
 // packages (and no error): a single bad vcpkg.json must not fail the scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	deps := parseManifest(input.Reader)
+	deps, err := parseManifest(input.Reader)
+	if err != nil {
+		slog.Warn("vcpkg manifest not read; its dependencies are missing from the SBOM", "path", input.Path, "err", err)
+	}
 	if len(deps) == 0 {
 		return inventory.Inventory{}, nil
 	}
@@ -109,10 +114,17 @@ type depObject struct {
 // own "version>=" floor. Malformed JSON or a manifest without dependencies
 // yields nil. A "#N" port-version suffix on a floor is stripped: the port
 // revision is vcpkg packaging metadata, not an upstream version.
-func parseManifest(r io.Reader) []dep {
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseManifest(r io.Reader) ([]dep, error) {
 	var m manifest
-	if err := json.NewDecoder(io.LimitReader(r, maxManifestBytes)).Decode(&m); err != nil {
-		return nil
+	data, err := safeio.ReadAll(r, maxManifestBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, nil
 	}
 	pins := make(map[string]string, len(m.Overrides))
 	for _, o := range m.Overrides {
@@ -132,7 +144,7 @@ func parseManifest(r io.Reader) []dep {
 		}
 		deps = append(deps, dep{name: name, version: version})
 	}
-	return deps
+	return deps, nil
 }
 
 // parseDependency decodes one entry of the "dependencies" array, which is

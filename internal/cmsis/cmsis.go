@@ -5,6 +5,7 @@ package cmsis
 import (
 	"context"
 	"io"
+	"log/slog"
 	"path"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
 
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
@@ -67,7 +69,10 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // spec. A malformed file yields no packages (and no error): a single bad
 // csolution must not fail the scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	specs := parseSolution(input.Reader)
+	specs, err := parseSolution(input.Reader)
+	if err != nil {
+		slog.Warn("cmsis solution not read; its packs are missing from the SBOM", "path", input.Path, "err", err)
+	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
 		pkgs = append(pkgs, &extractor.Package{
@@ -100,14 +105,17 @@ type csolutionFile struct {
 
 // parseSolution reads solution.packs and returns the resolvable pack specs.
 // Local-path packs are dropped (in-development code, not third-party).
-func parseSolution(r io.Reader) []pkgSpec {
-	data, err := io.ReadAll(io.LimitReader(r, maxFileBytes))
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseSolution(r io.Reader) ([]pkgSpec, error) {
+	data, err := safeio.ReadAll(r, maxFileBytes)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var sol csolutionFile
 	if err := yamlx.Unmarshal(data, &sol); err != nil {
-		return nil
+		return nil, nil
 	}
 	var specs []pkgSpec
 	for _, p := range sol.Solution.Packs {
@@ -118,7 +126,7 @@ func parseSolution(r io.Reader) []pkgSpec {
 			specs = append(specs, *s)
 		}
 	}
-	return specs
+	return specs, nil
 }
 
 // parsePackSpec parses one "Vendor::Pack[@constraint]" spec into a

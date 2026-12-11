@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -80,10 +81,14 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // not fail the scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	var specs []pkgSpec
+	var err error
 	if strings.EqualFold(path.Base(input.Path), lockName) {
-		specs = parseLock(input.Reader)
+		specs, err = parseLock(input.Reader)
 	} else if !lockExistsAbove(input.FS, path.Dir(input.Path)) {
-		specs = parseManifest(input.Reader)
+		specs, err = parseManifest(input.Reader)
+	}
+	if err != nil {
+		slog.Warn("esp-idf component file not read; its components are missing from the SBOM", "path", input.Path, "err", err)
 	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
@@ -136,10 +141,17 @@ type espidfLock struct {
 // installed, keyed "namespace/name" (or the bare "idf" framework
 // pseudo-component), at its exact version. All become pkg:generic — the lock
 // records only registry/idf sources by name.
-func parseLock(r io.Reader) []pkgSpec {
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseLock(r io.Reader) ([]pkgSpec, error) {
 	var lock espidfLock
-	if err := yamlx.Unmarshal(readAll(r), &lock); err != nil {
-		return nil
+	data, err := readAll(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := yamlx.Unmarshal(data, &lock); err != nil {
+		return nil, nil
 	}
 	var specs []pkgSpec
 	for name, dep := range lock.Dependencies {
@@ -148,7 +160,7 @@ func parseLock(r io.Reader) []pkgSpec {
 		}
 		specs = append(specs, pkgSpec{purlType: "generic", name: name, version: dep.Version})
 	}
-	return specs
+	return specs, nil
 }
 
 // espidfManifest mirrors the idf_component.yml fields the parser reads. A
@@ -171,10 +183,17 @@ type manifestDep struct {
 // "any" and becomes versionless. Local path components describe project-
 // internal code and are dropped; git sources are classified by host like every
 // other kunnus extractor (github.com → pkg:github, else pkg:generic).
-func parseManifest(r io.Reader) []pkgSpec {
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseManifest(r io.Reader) ([]pkgSpec, error) {
 	var m espidfManifest
-	if err := yamlx.Unmarshal(readAll(r), &m); err != nil {
-		return nil
+	data, err := readAll(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := yamlx.Unmarshal(data, &m); err != nil {
+		return nil, nil
 	}
 	var specs []pkgSpec
 	for name, node := range m.Dependencies {
@@ -209,7 +228,7 @@ func parseManifest(r io.Reader) []pkgSpec {
 			specs = append(specs, pkgSpec{purlType: "generic", name: name, version: dep.Version})
 		}
 	}
-	return specs
+	return specs, nil
 }
 
 // classifyGit maps a git source URL to a package: github.com URLs become
@@ -239,12 +258,9 @@ func classifyGit(gitURL, version string) *pkgSpec {
 	return &pkgSpec{purlType: "generic", name: repo, version: version}
 }
 
-// readAll drains r up to maxFileBytes, returning nil on error so callers'
-// yaml.Unmarshal fails cleanly.
-func readAll(r io.Reader) []byte {
-	data, err := io.ReadAll(io.LimitReader(r, maxFileBytes))
-	if err != nil {
-		return nil
-	}
-	return data
+// readAll drains r up to maxFileBytes. A file past the bound is a
+// *safeio.TooLargeError rather than a cut-off prefix, which could still parse
+// and end mid-value.
+func readAll(r io.Reader) ([]byte, error) {
+	return safeio.ReadAll(r, maxFileBytes)
 }

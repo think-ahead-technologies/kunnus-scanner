@@ -43,7 +43,8 @@ func FuzzParseSketch(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, data string) {
-		for _, p := range parseSketch(strings.NewReader(data)) {
+		got, _ := parseSketch(strings.NewReader(data)) // an oversized input is an error and no entries
+		for _, p := range got {
 			if p.name == "" {
 				t.Fatalf("parseSketch(%q) returned spec with empty name", data)
 			}

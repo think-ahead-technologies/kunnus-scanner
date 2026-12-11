@@ -241,7 +241,10 @@ func TestParseSketch(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			pkgs := parseSketch(strings.NewReader(tc.src))
+			pkgs, err := parseSketch(strings.NewReader(tc.src))
+			if err != nil {
+				t.Fatalf("parseSketch: %v", err)
+			}
 			got := map[string]string{}
 			for _, p := range pkgs {
 				got[p.name] = p.version

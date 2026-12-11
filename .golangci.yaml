@@ -16,11 +16,27 @@ linters:
     - revive
     - unconvert
     - unparam
+    - forbidigo
   settings:
     revive:
       rules:
         - name: package-comments
           disabled: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # io.LimitReader ends at the cap with io.EOF, so a parser cannot tell a
+        # cut-off file from a complete one and parses the prefix silently.
+        - pattern: ^io\.LimitReader$
+          msg: "use safeio.LimitReader / safeio.ReadAll: an oversized input must be a *safeio.TooLargeError, never a silently truncated prefix"
+  exclusions:
+    rules:
+      # binclass scans a documented prefix of each binary (and records the
+      # cut); upload caps an HTTP response body and checks its own +1 read.
+      - path: internal/(binclass|upload)/
+        linters: [forbidigo]
+      - path: _test\.go
+        linters: [forbidigo]
 
 formatters:
   enable:

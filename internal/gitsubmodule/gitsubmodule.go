@@ -3,6 +3,7 @@
 package gitsubmodule
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
@@ -69,7 +70,10 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // components are emitted versionless. A malformed manifest yields no packages
 // (and no error): a single bad .gitmodules must not fail the scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	subs := parseGitmodules(input.Reader)
+	subs, err := parseGitmodules(input.Reader)
+	if err != nil {
+		slog.Warn("gitmodules not read; its submodules are missing from the SBOM", "path", input.Path, "err", err)
+	}
 	if len(subs) == 0 {
 		return inventory.Inventory{}, nil
 	}
@@ -100,10 +104,17 @@ type submodule struct {
 // parseGitmodules decodes the git-config-format manifest via go-git's config
 // decoder and returns each submodule stanza that names both a path and a URL.
 // Malformed input yields nil.
-func parseGitmodules(r io.Reader) []submodule {
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseGitmodules(r io.Reader) ([]submodule, error) {
+	data, err := safeio.ReadAll(r, maxManifestBytes)
+	if err != nil {
+		return nil, err
+	}
 	cfg := gitcfg.New()
-	if err := gitcfg.NewDecoder(io.LimitReader(r, maxManifestBytes)).Decode(cfg); err != nil {
-		return nil
+	if err := gitcfg.NewDecoder(bytes.NewReader(data)).Decode(cfg); err != nil {
+		return nil, nil
 	}
 	var subs []submodule
 	for _, sec := range cfg.Section("submodule").Subsections {
@@ -113,7 +124,7 @@ func parseGitmodules(r io.Reader) []submodule {
 		}
 		subs = append(subs, submodule{path: p, url: u})
 	}
-	return subs
+	return subs, nil
 }
 
 // submoduleSHAs decodes the superproject index at dir/.git/index and returns

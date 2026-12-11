@@ -176,7 +176,10 @@ func TestParseManifest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			pkgs := parseManifest(strings.NewReader(tc.yml))
+			pkgs, err := parseManifest(strings.NewReader(tc.yml))
+			if err != nil {
+				t.Fatalf("parseManifest: %v", err)
+			}
 			got := map[string]string{}
 			for _, p := range pkgs {
 				got[p.purlType+" "+p.name] = p.version

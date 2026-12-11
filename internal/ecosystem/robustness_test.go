@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/osv-scalibr/extractor/filesystem/language/lua/luarocks"
+	"github.com/google/osv-scalibr/extractor/filesystem/language/ruby/gemspec"
 	"github.com/think-ahead/kunnus-scanner/internal/guard"
 	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
@@ -129,4 +131,31 @@ func (endlessA) Read(p []byte) (int, error) {
 		p[i] = 'a'
 	}
 	return len(p), nil
+}
+
+// The rockspec and gemspec parsers are bounded by the ManifestLicenseParser
+// wrapper alone. A bound of their own would end the read first, so the wrapper
+// could never see the file was larger and a licence past the cut would vanish
+// without an error.
+func TestManifestLicenseParser_SourceManifestsUseTheWrapperBound(t *testing.T) {
+	for name, src := range map[string][2]string{
+		luarocks.Name: {"package = \"x\"\n", "license = \"MIT\"\n"},
+		gemspec.Name:  {"Gem::Specification.new do |s|\n", "  s.license = \"MIT\"\nend\n"},
+	} {
+		parse, ok := ManifestLicenseParser(name)
+		if !ok {
+			t.Fatalf("no parser for %s", name)
+		}
+		// Well past any per-format cap but within the wrapper's bound: found.
+		padding := strings.Repeat("-- "+strings.Repeat("x", 77)+"\n", (2<<20)/80)
+		lics, err := parse(strings.NewReader(src[0] + padding + src[1]))
+		if err != nil || !slices.Equal(lics, []string{"MIT"}) {
+			t.Errorf("%s: licence after 2 MiB: got %v, %v; want [MIT], nil", name, lics, err)
+		}
+		// Past the wrapper's bound: an explicit error, not a silent nothing.
+		big := io.MultiReader(strings.NewReader(src[0]), endlessA{})
+		if _, err := parse(io.LimitReader(big, safeio.MaxManifestBytes+1)); !errors.Is(err, safeio.ErrTooLarge) {
+			t.Errorf("%s: oversized manifest: got %v, want ErrTooLarge", name, err)
+		}
+	}
 }

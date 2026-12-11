@@ -40,7 +40,8 @@ func FuzzParseLock(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, data string) {
-		checkSpecs(t, data, parseLock(strings.NewReader(data)))
+		specs, _ := parseLock(strings.NewReader(data)) // an oversized input is an error and no specs
+		checkSpecs(t, data, specs)
 	})
 }
 
@@ -60,6 +61,7 @@ func FuzzParseManifest(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, data string) {
-		checkSpecs(t, data, parseManifest(strings.NewReader(data)))
+		specs, _ := parseManifest(strings.NewReader(data)) // an oversized input is an error and no specs
+		checkSpecs(t, data, specs)
 	})
 }

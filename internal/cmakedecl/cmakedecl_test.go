@@ -165,7 +165,10 @@ CPMAddPackage("gh:nlohmann/json@3.11.3")`,
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			decls := Parse(strings.NewReader(tc.src))
+			decls, err := Parse(strings.NewReader(tc.src))
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
 			got := map[string]bool{}
 			for _, d := range decls {
 				got[declKey(d)] = true

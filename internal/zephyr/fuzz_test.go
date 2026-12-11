@@ -27,7 +27,8 @@ func FuzzParseManifest(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, data string) {
-		for _, s := range parseManifest(strings.NewReader(data)) {
+		got, _ := parseManifest(strings.NewReader(data)) // an oversized input is an error and no entries
+		for _, s := range got {
 			if s.name == "" {
 				t.Fatalf("parseManifest(%q) returned spec with empty name: %+v", data, s)
 			}
