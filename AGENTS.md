@@ -146,7 +146,11 @@ whole flow lives in `internal/license/doc.go` (read that first). The short
 version:
 
 - **Six sources** feed a component's licence: apk/rpm (scalibr, free),
-  deps.dev (opt-in online enricher), per-package manifests of installed packages
+  deps.dev (opt-in online enricher, gap-filling only: `mode.keepLocalLicenses`
+  stops scalibr's enricher replacing a licence found in the scan root; the
+  local enrichers win the race only because scalibr runs unlisted enrichers in
+  name order and `kunnus/…` sorts before `license/depsdev`, which
+  `TestOfflineLicenseEnrichersRunBeforeDepsdev` pins), per-package manifests of installed packages
   (npm/python/java/lua/ruby), Debian/Ubuntu copyright files, composer.lock, and
   the offline full-text classifier (`license.Classify`, google/licensecheck) as
   a probabilistic fallback when structured parsing yields nothing.

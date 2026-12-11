@@ -57,7 +57,10 @@ the scan stays fully offline unless `--online-licenses` is passed.
    `.gemspec`.
 5. **deps.dev (online, opt-in)** — `--online-licenses` looks up licences for the
    ecosystems deps.dev supports. Off by default; see the endpoint note in
-   `internal/mode/license.go`.
+   `internal/mode/license.go`. It only fills gaps: a licence an offline source
+   found in the scanned tree is kept even when deps.dev reports a different one,
+   since the package's own metadata is its statement and deps.dev a registry
+   lookup.
 6. **Full-text classifier (offline fallback)** — `license.Classify`
    (google/licensecheck) recognises a licence from its *text* rather than a
    declared identifier. It is probabilistic, so it is only ever a fallback when
