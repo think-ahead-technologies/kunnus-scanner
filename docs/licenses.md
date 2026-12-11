@@ -24,10 +24,23 @@ CycloneDX allows `licenses[]` to be either a list of licence objects or exactly
 one expression, never a mix. When a component has an expression alongside any
 other licence (common for Debian copyright files, which name a licence per file
 set), all of them are joined into one expression with `AND`, compound parts
-parenthesized: `MIT AND (Libpng OR Apache-2.0)`. Maven is the exception to
-AND: a POM's `<licenses>` entries are alternatives ("the user can select any of
-them"), so the Java manifest parser joins them with `OR` before they reach this
-step: `Apache-2.0 OR (GPL-2.0-only WITH Classpath-exception-2.0)`.
+parenthesized: `MIT AND (Libpng OR Apache-2.0)`.
+
+Formats whose licence list means a choice are joined with `OR` by their parser
+before they reach this step, so a dual licence is never stated as two that both
+apply:
+
+- Maven POM `<licenses>` ("the user can select any of them"):
+  `Apache-2.0 OR (GPL-2.0-only WITH Classpath-exception-2.0)`
+- composer `license` arrays (composer defines them as dual licensing)
+- npm's legacy `licenses` array (replaced by npm with an `OR` expression)
+- gemspec `licenses` arrays and several Python `License ::` trove classifiers,
+  whose formats leave the meaning open: read as alternatives, since that is what
+  they mean in practice and `OR` never states more obligations than the author did
+
+When both a lockfile (`composer.lock`) and the package inventory carry a licence
+for one component, the lockfile's is used and the other ignored: each states the
+package's whole licence, and joining them would claim something neither said.
 
 `license.id` only takes the SPDX ids CycloneDX 1.6 lists (its bundled
 `spdx.schema.json`). A valid SPDX value outside that list is written as an

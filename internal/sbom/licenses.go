@@ -11,9 +11,10 @@ import (
 )
 
 // injectLicensesCDX fills in Component.Licenses for any component that has a PURL
-// and no licenses yet, from two sources: the matching scalibr packages'
-// declared licenses (apk/rpm extractors, or the deps.dev enricher) and the
-// offline licenseMap mined from lockfiles (e.g. composer.lock). Each value is
+// and no licenses yet, from one of two sources: the offline licenseMap mined
+// from lockfiles (e.g. composer.lock) when it has an entry, otherwise the
+// matching scalibr packages' declared licenses (apk/rpm extractors, the offline
+// enrichers, or the deps.dev enricher). Each value is
 // normalized to an SPDX identifier, SPDX expression, or LicenseRef-... custom id
 // (see internal/license) so the output satisfies BSI §6.1.
 //
@@ -36,8 +37,13 @@ func injectLicensesCDX(bom *cyclonedx.BOM, inv inventory.Inventory, licenseMap l
 		if c.Licenses != nil && len(*c.Licenses) > 0 {
 			return
 		}
-		raws := inventoryLicenses(byPURL[c.PackageURL])
-		raws = append(raws, licenseMap[normalizePURL(c.PackageURL)]...)
+		// Each source states the package's whole licence, so they are never
+		// joined: the offline map (the package's own lockfile entry) wins, and
+		// the inventory licence is the fallback.
+		raws := licenseMap[normalizePURL(c.PackageURL)]
+		if len(raws) == 0 {
+			raws = inventoryLicenses(byPURL[c.PackageURL])
+		}
 		choices := licenseChoices(raws)
 		if len(choices) > 0 {
 			c.Licenses = &choices
@@ -68,8 +74,8 @@ func inventoryLicenses(pkgs []*extractor.Package) []string {
 // list of licences states for a distributed package — a Debian copyright file
 // names a licence per file set, and all of them apply — while a dual-licence
 // choice survives intact inside its own parentheses (license.Combine). Sources
-// whose lists mean a choice (Maven POM <licenses>) join them with OR themselves
-// before they reach this stage.
+// whose lists mean a choice (Maven, composer, npm, gemspec, trove classifiers)
+// join them with OR themselves before they reach this stage.
 func licenseChoices(raws []string) cyclonedx.Licenses {
 	seen := make(map[string]bool)
 	var norms []license.Normalized

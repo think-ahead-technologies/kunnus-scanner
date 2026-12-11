@@ -124,6 +124,29 @@ func TestInjectLicenses_FromOfflineMap(t *testing.T) {
 	}
 }
 
+// Two sources each state the whole licence of one package. Joining them would
+// claim something neither said ("(MIT OR Apache-2.0) AND MIT"), so the offline
+// lockfile map — the package's own data, read from the scanned tree — wins over
+// the inventory licence (which, for composer packages, only deps.dev supplies).
+func TestInjectLicenses_OfflineMapWinsOverInventory(t *testing.T) {
+	pkg := &extractor.Package{
+		Name:     "psr/log",
+		Version:  "3.0.0",
+		PURLType: "composer",
+		Licenses: []string{"MIT OR Apache-2.0"},
+	}
+	rawPURL := pkg.PURL().String()
+	bom := &cyclonedx.BOM{Components: &[]cyclonedx.Component{{PackageURL: rawPURL}}}
+	licenseMap := license.Map{normalizePURL(rawPURL): {"MIT"}}
+
+	injectLicensesCDX(bom, inventory.Inventory{Packages: []*extractor.Package{pkg}}, licenseMap)
+
+	lics := (*bom.Components)[0].Licenses
+	if lics == nil || len(*lics) != 1 || (*lics)[0].License == nil || (*lics)[0].License.ID != "MIT" {
+		t.Fatalf("got %+v, want only the offline-map licence MIT", lics)
+	}
+}
+
 func TestInjectLicenses_DoesNotOverrideExisting(t *testing.T) {
 	existing := cyclonedx.Licenses{{License: &cyclonedx.License{ID: "BSD-3-Clause"}}}
 	lics := injectAndGet(t, []string{"MIT"}, &existing)
