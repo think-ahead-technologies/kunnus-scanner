@@ -23,17 +23,20 @@ import (
 
 const scalibrModule = "github.com/google/osv-scalibr"
 
-// realPathReaders lists the selectable scalibr plugins whose source reads the
-// scan root through its real on-disk path (ScanInput.Root or GetRealPath)
-// rather than through ScanInput.FS, with the audit that makes each acceptable.
-// Those reads bypass safeio.RootFS: an absolute symlink on such a path would
-// resolve on the scanning host.
+// realPathReaders lists the selectable scalibr plugins whose source touches
+// the scan root's real on-disk path (ScanInput.Root or GetRealPath) rather
+// than only ScanInput.FS, with the audit that makes each acceptable. A read
+// through such a path would bypass safeio.RootFS: an absolute symlink on it
+// would resolve on the scanning host.
+//
+// ScanInput.OpenOSPath is not matched: it hands back the in-place host path
+// only when the scan root's FS is a plain os.DirFS, and copies the file through
+// the FS otherwise. Modes give scalibr a safeio.RootFS (TestPlan_ScanRootIsConfined
+// in mode/os and mode/repo), so every OpenOSPath read is confined.
 var realPathReaders = map[string]string{
-	"os/rpm": "GetRealPath() joins Root with the walked database path, which the walk " +
-		"reached without following links; Root is otherwise only tested for emptiness. " +
-		"os-release is read through input.FS.",
-	"os/winget": "GetRealPath() joins Root with the walked database path, which the walk " +
-		"reached without following links; Root is otherwise only tested for emptiness.",
+	"os/rpm": "GetRealPath() copies the database through ScanInput.FS (scalibrfs.openReader) " +
+		"into a temp file, so the read goes through safeio.RootFS; Root is otherwise only " +
+		"tested for emptiness. os-release is read through input.FS.",
 }
 
 // realPathUse matches a plugin's source touching the real scan-root path.
