@@ -27,7 +27,8 @@ func FuzzParseGitmodules(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, data string) {
-		for _, s := range parseGitmodules(strings.NewReader(data)) {
+		got, _ := parseGitmodules(strings.NewReader(data)) // an oversized input is an error and no entries
+		for _, s := range got {
 			if s.path == "" || s.url == "" {
 				t.Fatalf("parseGitmodules(%q) returned incomplete stanza: %+v", data, s)
 			}

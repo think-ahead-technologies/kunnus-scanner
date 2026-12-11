@@ -38,8 +38,9 @@ var cmake = Ecosystem{
 // declares, keyed by the same purls internal/cmake emits (cmakedecl derives
 // both) so the SBOM injector binds them without translation.
 func parseCMakeHashes(r io.Reader) (hashes.Map, error) {
+	decls, err := cmakedecl.Parse(r)
 	out := make(hashes.Map)
-	for _, d := range cmakedecl.Parse(r) {
+	for _, d := range decls {
 		if len(d.Hashes) == 0 {
 			continue
 		}
@@ -51,5 +52,5 @@ func parseCMakeHashes(r io.Reader) (hashes.Map, error) {
 			out.Add(purl, h)
 		}
 	}
-	return out, nil
+	return out, err
 }

@@ -84,7 +84,10 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			specs = []pkgSpec{*p}
 		}
 	} else {
-		specs = parseSketch(input.Reader)
+		var err error
+		if specs, err = parseSketch(input.Reader); err != nil {
+			slog.Warn("arduino sketch profile not read; its pins are missing from the SBOM", "path", input.Path, "err", err)
+		}
 	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
@@ -162,14 +165,17 @@ type sketchProject struct {
 // use the "Name (version)" form — library names may contain spaces (registry
 // display names), platform names are "vendor:arch". Entries collapse across
 // profiles later, in the SBOM dedup stage.
-func parseSketch(r io.Reader) []pkgSpec {
-	data, err := io.ReadAll(io.LimitReader(r, maxFileBytes))
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseSketch(r io.Reader) ([]pkgSpec, error) {
+	data, err := safeio.ReadAll(r, maxFileBytes)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var project sketchProject
 	if err := yamlx.Unmarshal(data, &project); err != nil {
-		return nil
+		return nil, nil
 	}
 	var specs []pkgSpec
 	for _, profile := range project.Profiles {
@@ -184,7 +190,7 @@ func parseSketch(r io.Reader) []pkgSpec {
 			}
 		}
 	}
-	return specs
+	return specs, nil
 }
 
 // parsePinned parses sketch.yaml's "Name (version)" pin form; the version is

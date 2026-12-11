@@ -7,10 +7,6 @@ import (
 	"regexp"
 )
 
-// maxSourceManifestBytes caps how much of a .rockspec / .gemspec we read; these
-// declarative manifests are small.
-const maxSourceManifestBytes = 1 << 20 // 1 MiB
-
 // rockspecLicenseRe matches a Lua rockspec `license = "MIT"` assignment (either
 // quote style). The leading \b keeps it from matching "sublicense" and friends.
 var rockspecLicenseRe = regexp.MustCompile(`\blicense\s*=\s*["']([^"']+)["']`)
@@ -20,7 +16,9 @@ var rockspecLicenseRe = regexp.MustCompile(`\blicense\s*=\s*["']([^"']+)["']`)
 // assignment rather than interpreting the file; a rockspec that computes its
 // licence dynamically (rare) yields nothing.
 func parseRockspecLicense(r io.Reader) ([]string, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxSourceManifestBytes))
+	// Bounded by the ManifestLicenseParser wrapper, which turns a larger file
+	// into an explicit *safeio.TooLargeError.
+	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +42,9 @@ var (
 // than executing Ruby; a gemspec that builds its licence list dynamically
 // yields nothing.
 func parseGemspecLicense(r io.Reader) ([]string, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxSourceManifestBytes))
+	// Bounded by the ManifestLicenseParser wrapper, which turns a larger file
+	// into an explicit *safeio.TooLargeError.
+	data, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
 	}

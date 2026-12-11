@@ -136,7 +136,10 @@ func TestParseManifest(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			deps := parseManifest(strings.NewReader(tc.json))
+			deps, err := parseManifest(strings.NewReader(tc.json))
+			if err != nil {
+				t.Fatalf("parseManifest: %v", err)
+			}
 			got := map[string]string{}
 			for _, d := range deps {
 				got[d.name] = d.version

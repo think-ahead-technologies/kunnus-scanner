@@ -5,6 +5,7 @@ package zephyr
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/url"
 	"path"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/google/osv-scalibr/inventory"
 	"github.com/google/osv-scalibr/plugin"
 
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 	"github.com/think-ahead/kunnus-scanner/internal/yamlx"
 )
 
@@ -71,7 +73,10 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // malformed manifest yields no packages (and no error): a single bad west.yml
 // must not fail the scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	specs := parseManifest(input.Reader)
+	specs, err := parseManifest(input.Reader)
+	if err != nil {
+		slog.Warn("west manifest not read; its projects are missing from the SBOM", "path", input.Path, "err", err)
+	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
 		pkgs = append(pkgs, &extractor.Package{
@@ -124,14 +129,17 @@ type westManifest struct {
 // recording. github.com repositories become pkg:github (owner/repo namespaced);
 // everything else, including projects whose remote cannot be resolved, becomes
 // pkg:generic under the project name.
-func parseManifest(r io.Reader) []pkgSpec {
-	data, err := io.ReadAll(io.LimitReader(r, maxManifestBytes))
+//
+// A file past its read bound, or a failed read, returns the error and no
+// entries: a cut-off document can still parse and end mid-value.
+func parseManifest(r io.Reader) ([]pkgSpec, error) {
+	data, err := safeio.ReadAll(r, maxManifestBytes)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var m westManifest
 	if err := yamlx.Unmarshal(data, &m); err != nil {
-		return nil
+		return nil, nil
 	}
 
 	urlBases := make(map[string]string, len(m.Manifest.Remotes))
@@ -171,7 +179,7 @@ func parseManifest(r io.Reader) []pkgSpec {
 		purlType, name := classifyRepoURL(repoURL, p.Name)
 		specs = append(specs, pkgSpec{purlType: purlType, name: name, version: revision})
 	}
-	return specs
+	return specs, nil
 }
 
 // classifyRepoURL maps a resolved repository URL to a PURL type and package

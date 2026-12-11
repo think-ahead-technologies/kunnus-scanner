@@ -4,6 +4,7 @@ package cmake
 
 import (
 	"context"
+	"log/slog"
 	"path"
 	"strings"
 
@@ -63,7 +64,10 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // packages, and a malformed file yields no error: bad CMake must not fail the
 // scan.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
-	decls := cmakedecl.Parse(input.Reader)
+	decls, err := cmakedecl.Parse(input.Reader)
+	if err != nil {
+		slog.Warn("cmake source not fully read; declares past the cut are missing from the SBOM", "path", input.Path, "err", err)
+	}
 	pkgs := make([]*extractor.Package, 0, len(decls))
 	for _, d := range decls {
 		pkgs = append(pkgs, &extractor.Package{

@@ -33,7 +33,8 @@ func FuzzParse(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, src string) {
-		for _, d := range Parse(strings.NewReader(src)) {
+		decls, _ := Parse(strings.NewReader(src)) // an oversized input still returns its complete declares
+		for _, d := range decls {
 			if d.Name == "" {
 				t.Fatalf("Parse(%q) returned decl with empty name: %+v", src, d)
 			}

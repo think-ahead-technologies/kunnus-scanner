@@ -22,7 +22,8 @@ func FuzzParseSolution(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, data string) {
-		for _, s := range parseSolution(strings.NewReader(data)) {
+		got, _ := parseSolution(strings.NewReader(data)) // an oversized input is an error and no entries
+		for _, s := range got {
 			checkSpec(t, data, s)
 		}
 	})

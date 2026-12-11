@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/think-ahead/kunnus-scanner/internal/hashes"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // maxSourceBytes bounds how much CMake source Parse reads.
@@ -48,18 +49,20 @@ var commands = map[string]bool{
 // both the correctness rule — we cannot evaluate variables — and the
 // false-positive control for files like CPM.cmake itself, whose internal
 // invocations are all variable-driven. Malformed source yields no declares.
-func Parse(r io.Reader) []Decl {
-	data, err := io.ReadAll(io.LimitReader(r, maxSourceBytes))
-	if err != nil {
-		return nil
-	}
+//
+// Source past maxSourceBytes, or a failed read, still returns the declares
+// complete before the cut, together with the error (*safeio.TooLargeError for
+// an oversized file): a command the cut ends mid-way is unterminated and the
+// scanner drops it, so no declare is ever read from a cut-off argument list.
+func Parse(r io.Reader) ([]Decl, error) {
+	data, err := safeio.ReadAll(r, maxSourceBytes)
 	var decls []Decl
 	for _, inv := range scan(string(data)) {
 		if d := interpret(inv); d != nil {
 			decls = append(decls, *d)
 		}
 	}
-	return decls
+	return decls, err
 }
 
 // invocation is one matched command call: the lowercased command name and its

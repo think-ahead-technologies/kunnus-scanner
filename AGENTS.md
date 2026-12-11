@@ -641,7 +641,15 @@ for new code, all enforced in review:
   (regular files only; symlinks resolved inside the scan root, so an absolute
   link in a mounted rootfs means the rootfs's file, not the host's) and an
   explicit bound (`safeio.MaxManifestBytes`, `MaxPackageDBBytes`) whose excess
-  is a `*safeio.TooLargeError`, never a silent `io.LimitReader` truncation.
+  is a `*safeio.TooLargeError`, never a silent `io.LimitReader` truncation
+  (golangci-lint's forbidigo rejects `io.LimitReader` outside `binclass` and
+  `upload`). An extractor that hits the bound logs a WARN naming the path and
+  does not fail the plugin. A whole-document format (YAML, JSON, `.gitmodules`)
+  then emits nothing, since a cut document can end mid-value; a statement or
+  line format keeps the entries complete before the cut (`cmakedecl`, the line
+  scanners below). A parser behind a wrapper that already bounds its input
+  (`ManifestLicenseParser`, Survey's `runParser`) adds no cap of its own: an
+  inner cap ends the read first and hides the wrapper's error.
   Directory walks check `d.Type().IsRegular()` before opening; path-based
   walks (vendored) read through an `os.Root`. zstd goes through
   `safeio.DecodeZstd`.
