@@ -78,7 +78,9 @@ type Hit struct {
 // Taking an fs.FS rather than a path lets the caller pass the scan root it has
 // already opened, and keeps this package off the host filesystem directly.
 //
-// Only regular files are hashed, and every read goes through safeio.Open.
+// Only regular files are hashed, and every read goes through safeio.Open. A
+// library whose sources are symlinks is still reported, without per-file
+// digests.
 // Protection against symlinks swapped in during the scan depends on fsys
 // confining its opens to the scan root, as repo mode's filesystem does.
 func Survey(fsys fs.FS, rootName string) ([]Hit, hashes.Map) {
@@ -172,9 +174,9 @@ func findCandidates(fsys fs.FS, rootName string) []string {
 	return candidates
 }
 
-// hashLib walks libDir and MD5-hashes every C/C++ source file.
+// hashLib walks libDir and MD5-hashes every regular C/C++ source file.
 // Returns the hash slice plus a bool indicating whether at least one C/C++
-// file was found — callers use it to drop directories that match the name
+// file (regular, or a symlink, which is counted but not read) was found — callers use it to drop directories that match the name
 // heuristic but contain only Go/Python/JS (the unconditional-discovery rule).
 //
 // .git subtrees and nested vendored-name containers inside the library are
@@ -213,8 +215,15 @@ func hashLib(fsys fs.FS, libDir string) ([]hashes.Hash, bool) {
 		if _, ok := cppFileExts[ext]; !ok {
 			return nil
 		}
-		// d.Type() comes from lstat: a symlink, FIFO or device named *.c is
-		// skipped before anything opens it.
+		// d.Type() comes from lstat. A symlink named like a source still shows
+		// the directory holds C/C++ code (Bazel and monorepo trees vendor
+		// libraries as directories of links), so it counts towards hasCpp, but
+		// like a FIFO or device it is never opened: only regular files are
+		// hashed.
+		if d.Type()&fs.ModeSymlink != 0 {
+			hasCpp = true
+			return nil
+		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
