@@ -6,6 +6,7 @@ package main
 import (
 	"log/slog"
 	"os"
+	"time"
 )
 
 // tempDirEnv names the variables os.TempDir reads: TMPDIR on Unix, TMP then
@@ -29,9 +30,15 @@ var tempDirEnv = []string{"TMPDIR", "TMP", "TEMP"}
 // directory behind, and a steady stream of new files keeps it from finishing.
 // Cleanup therefore first renames the directory to a name no one else knows.
 // The rename is atomic: a file created before it moves along and is deleted
-// with the rest, and any create after it fails, because the path os.TempDir
-// names no longer exists. Nothing can then be added to the renamed directory,
-// so removing it terminates and leaves nothing behind.
+// with the rest, and any create that starts after it fails, because the path
+// os.TempDir names no longer exists.
+//
+// A create already under way at the rename can still land in the renamed
+// directory: it looked the directory up by its old path before the rename and
+// adds its entry after. Such a late file can arrive after os.RemoveAll listed
+// the directory, so that removal fails. Each writer has at most one create
+// under way, and its next one fails, so the late files are few and arrive
+// within moments; removal is retried briefly until the directory is gone.
 //
 // On Windows a directory holding an open file can be neither renamed nor fully
 // deleted, so a file the abandoned goroutine holds open survives there; the
@@ -57,8 +64,26 @@ func usePrivateTempDir() (cleanup func()) {
 			// remove what can be removed in place.
 			doomed = dir
 		}
-		if err := os.RemoveAll(doomed); err != nil {
-			slog.Warn("temp directory not fully removed", "path", doomed, "err", err)
-		}
+		removeTree(doomed)
 	}
+}
+
+// removeAttempts and removeRetryDelay bound how long cleanup waits for
+// creates that were under way at the rename (see usePrivateTempDir).
+const (
+	removeAttempts   = 20
+	removeRetryDelay = 10 * time.Millisecond
+)
+
+// removeTree removes dir and everything in it, retrying while files that were
+// being created at the rename still arrive.
+func removeTree(dir string) {
+	var err error
+	for attempt := 1; attempt <= removeAttempts; attempt++ {
+		if err = os.RemoveAll(dir); err == nil {
+			return
+		}
+		time.Sleep(removeRetryDelay)
+	}
+	slog.Warn("temp directory not fully removed", "path", dir, "err", err)
 }
