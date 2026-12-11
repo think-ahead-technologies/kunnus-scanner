@@ -51,6 +51,11 @@ encoder; the scanner library does the extraction work.
    succeeds, so cleanup runs on every exit path short of a hard kill and never
    depends on scalibr's GC fallback. A planner that fails *after* acquiring
    the resource releases it itself before returning the error.
+   `Plan.Close` cannot cover a planner that is still running: `--timeout` and
+   Ctrl-C abandon the planning goroutine and the process exits without waiting
+   for it. That case is caught one level up: `cmd/kunnus` points `TMPDIR` at a
+   private `kunnus-*` directory for the whole process and removes it in
+   `run()`, so a temp file of abandoned work goes with it.
    Digests that are only knowable after the scan ride on `Plan.PostScanHashes`,
    a hook the runner invokes with the resulting inventory and merges into
    `Plan.Hashes` — for modes (like container) whose digests key off the scanned
