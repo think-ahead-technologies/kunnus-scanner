@@ -59,9 +59,12 @@
 // # The merge
 //
 // sbom.injectLicensesCDX is where the two paths converge. For each component it
-// takes the inventory licences (paths 1–4) plus the map licences (path 5, keyed
-// by conventional purl), runs every value through license.Normalize, and writes
-// the deduplicated SPDX result. license.Classify is the probabilistic fallback
+// takes the map licences (path 5, keyed by conventional purl) when there are
+// any, otherwise the inventory licences (paths 1–4) — never both, since each
+// states the package's whole licence — runs every value through
+// license.Normalize, and writes the deduplicated SPDX result. Several values
+// from one source are read as licences that all apply; a format whose list
+// means a choice joins it with OR in its parser (ecosystem.licenseAlternatives). license.Classify is the probabilistic fallback
 // for free-text licence prose; today only debiancopyright uses it, and only when
 // the structured DEP-5 fields yield nothing.
 //

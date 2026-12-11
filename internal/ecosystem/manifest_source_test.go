@@ -39,9 +39,11 @@ func TestParseGemspecLicense(t *testing.T) {
 			"Gem::Specification.new do |s|\n  s.name = \"foo\"\n  s.license = \"MIT\"\nend\n",
 			[]string{"MIT"},
 		},
+		// A licenses array is read as alternatives: dual licensing is what it
+		// means in practice, and OR never overstates the obligations.
 		"licenses array": {
 			"Gem::Specification.new do |s|\n  s.licenses = [\"MIT\", \"Apache-2.0\"]\nend\n",
-			[]string{"MIT", "Apache-2.0"},
+			[]string{"MIT OR Apache-2.0"},
 		},
 		"different block var, single quotes": {
 			"Gem::Specification.new do |spec|\n  spec.license = 'BSD-3-Clause'\nend\n",

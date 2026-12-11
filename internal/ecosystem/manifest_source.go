@@ -54,7 +54,9 @@ func parseGemspecLicense(r io.Reader) ([]string, error) {
 			out = append(out, string(q[1]))
 		}
 		if len(out) > 0 {
-			return out, nil
+			// RubyGems does not define the array's meaning; dual licensing is
+			// what it means in practice, and OR never overstates obligations.
+			return licenseAlternatives(out), nil
 		}
 	}
 	if m := gemspecLicenseRe.FindSubmatch(data); m != nil {

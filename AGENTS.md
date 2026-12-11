@@ -156,8 +156,16 @@ version:
   (`license.Map`) mines a lockfile once during the planning walk and rides
   through `mode.Plan` into `sbom.Encode` (repo-mode only). `license.Map` mirrors
   `hashes.Map` because both are mined in the same Survey pass.
-- **One merge:** `sbom.injectLicensesCDX` unions both paths and normalizes every
-  value through `license.Normalize`.
+- **One merge:** `sbom.injectLicensesCDX` picks one path per component — the
+  map when it has an entry, else the inventory — and normalizes every value
+  through `license.Normalize`. The paths are never joined: each states the
+  package's whole licence, and `A AND B` across sources claims something
+  neither said.
+- **A list's meaning is settled at its source.** Several values reaching the
+  SBOM stage are read as "all apply" (AND, the Debian copyright case). A
+  format whose list means a choice — Maven `<licenses>`, composer `license`,
+  npm's legacy `licenses`, gemspec `licenses`, Python trove classifiers —
+  joins it with OR in its parser (`ecosystem.licenseAlternatives`).
 - **Parsing asymmetry is intentional:** `manifestlicense` delegates to
   `ecosystem` (five formats, each keyed by its scalibr extractor); `debiancopyright`
   parses inline (one format, no ecosystem home). Same rule — parsing lives with

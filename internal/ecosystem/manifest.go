@@ -102,7 +102,9 @@ func parsePackageJSONLicense(r io.Reader) ([]string, error) {
 			}
 		}
 	}
-	return out, nil
+	// The legacy array listed alternatives (npm replaced it with an OR
+	// expression), so several values become one OR expression.
+	return licenseAlternatives(out), nil
 }
 
 // maxLicenseHeaderLen caps the legacy free-text "License" header we accept.
@@ -139,7 +141,9 @@ func parseWheelMetadataLicense(r io.Reader) ([]string, error) {
 		}
 	}
 	if len(out) > 0 {
-		return out, nil
+		// Several licence classifiers almost always mean dual licensing, and
+		// OR never states more obligations than the author did.
+		return licenseAlternatives(out), nil
 	}
 
 	if lic := hdr.Values("License"); len(lic) > 0 {
