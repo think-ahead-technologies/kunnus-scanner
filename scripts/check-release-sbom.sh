@@ -79,12 +79,15 @@ binary)
 			error "go version -m ${binary} reported no build info; cannot compare the linked modules"
 		else
 			# A dep line followed by "=>" is a replaced module: the binary
-			# links the replacement path, so only the "=>" path counts.
+			# links the replacement path, so only the "=>" path counts. A dep
+			# is held until the next line shows whether it was replaced, so
+			# consecutive dep lines and a dep on the last line are all printed.
 			missing=$(comm -23 \
 				<(printf '%s\n' "$build_info" | awk '
-					$1 == "dep" { dep = $2; next }
-					$1 == "=>"  { print $2; dep = ""; next }
-					dep != ""   { print dep; dep = "" }' | LC_ALL=C sort -u) \
+					$1 == "=>"  { print $2; pending = 0; next }
+					pending     { print dep; pending = 0 }
+					$1 == "dep" { dep = $2; pending = 1 }
+					END         { if (pending) print dep }' | LC_ALL=C sort -u) \
 				<(jq -r '.components[]? | .name' "$sbom" | LC_ALL=C sort -u))
 			if [ -n "$missing" ]; then
 				error "modules linked into ${binary} but missing from the SBOM: $(echo "$missing" | tr '\n' ' ')"
