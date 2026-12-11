@@ -159,6 +159,15 @@ by name, so it also applies to `--target-os windows` scans from Linux or macOS
 builds, where the non-Windows stand-ins of those extractors would otherwise
 be kept and fail at scan time with "only supported on Windows".
 
+On a live Windows host the running OS itself is a component, named after its
+release (`windows_server_2022`, `windows_10:22H2`) and versioned with the full
+build (`10.0.20348.2322`). Its CPE is NVD's form for that release —
+`cpe:2.3:o:microsoft:windows_server_2022:10.0.20348.2322:*:*:*:*:*:*:*`, with
+a feature release joined into the product (`windows_server_2022_23h2`,
+`windows_10_22h2`) — so Windows advisories filed against a build range match
+it. A build scalibr cannot name (`unknownWindows`) gets no CPE rather than a
+guessed one.
+
 Reading every executable needs read permission: a non-root scan of `/` can
 report `go/binary` / `rust/cargoauditable` plugin failures (exit code 1, SBOM
 still written) for unreadable files such as setuid helpers. Run as root for a

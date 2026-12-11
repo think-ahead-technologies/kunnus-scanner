@@ -1,4 +1,4 @@
-// ABOUTME: Stage: synthesises CPE 2.3 strings from PURLs (or kernel-image metadata) for components scalibr left without one.
+// ABOUTME: Stage: synthesises CPE 2.3 strings from PURLs (or kernel-image / Windows-OS metadata) for components scalibr left without one.
 // ABOUTME: Bridges the gap between our PURL-first SBOMs and legacy CPE-only vuln matchers.
 package sbom
 
@@ -30,6 +30,10 @@ import (
 // name+version, the same identity the converter copied). Kernel modules
 // (os/kernel/module) get nothing: an in-tree module has no NVD identity of
 // its own — its CVEs are filed against the kernel.
+//
+// The Windows OS package (scalibr's windows/regosversion and windows/dismpatch,
+// recognised by their OSVersion metadata) gets NVD's microsoft product for its
+// release with the full build as version — see windowsOSCPE.
 func injectCPEsCDX(bom *cyclonedx.BOM, inv inventory.Inventory) {
 	kernels := kernelImageVersions(inv)
 	byPURL := indexInventoryByPURL(inv)
@@ -46,6 +50,17 @@ func injectCPEsCDX(bom *cyclonedx.BOM, inv inventory.Inventory) {
 			return
 		}
 		if applyClassifierCPEs(c, byPURL[c.PackageURL]) {
+			return
+		}
+		// The Windows OS package carries scalibr's pkg:generic/microsoft/<token>
+		// purl, which the heuristic would turn into
+		// a:<token>:<token> — no vendor, wrong part, a product NVD never
+		// filed. Its CPE comes from the release token instead; an unmappable
+		// release gets none rather than the heuristic's guess.
+		if md, ok := windowsOSVersion(byPURL[c.PackageURL]); ok {
+			if cpe := windowsOSCPE(md.Product, md.FullVersion); cpe != "" {
+				c.CPE = cpe
+			}
 			return
 		}
 		// Kernel modules carry a backfilled pkg:generic purl (their CISA
