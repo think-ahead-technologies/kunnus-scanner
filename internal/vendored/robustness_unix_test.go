@@ -63,3 +63,51 @@ func TestSurvey_HashesOnlyRegularFilesInsideRoot(t *testing.T) {
 		t.Fatal("Survey blocked on a FIFO or device")
 	}
 }
+
+// Bazel- and monorepo-style trees often vendor a library as a directory of
+// symlinks into a shared source tree. Its sources are never read through the
+// links (see above), but they still show the directory holds C/C++ code: the
+// library is reported, without per-file digests.
+func TestSurvey_LibraryOfSymlinkedSourcesIsReported(t *testing.T) {
+	root := t.TempDir()
+	shared := filepath.Join(root, "src", "zlib")
+	lib := filepath.Join(root, "third_party", "zlib")
+	for _, d := range []string{shared, lib} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"zlib.c", "zlib.h"} {
+		if err := os.WriteFile(filepath.Join(shared, name), []byte("/* zlib */\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join("..", "..", "src", "zlib", name), filepath.Join(lib, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	hits, digests := Survey(os.DirFS(root), filepath.Base(root))
+	if len(hits) != 1 || hits[0].RelPath != "third_party/zlib" {
+		t.Fatalf("hits = %+v, want the symlinked third_party/zlib library", hits)
+	}
+	if n := len(digests[hits[0].PURL]); n != 0 {
+		t.Errorf("hashed %d files through symlinks, want none", n)
+	}
+}
+
+// A FIFO or device named like a source file is not source code: a directory
+// holding nothing else is not a C/C++ library.
+func TestSurvey_SpecialFilesAloneAreNotALibrary(t *testing.T) {
+	root := t.TempDir()
+	lib := filepath.Join(root, "third_party", "notalib")
+	if err := os.MkdirAll(lib, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(lib, "pipe.c"), 0o644); err != nil {
+		t.Skipf("mkfifo unsupported here: %v", err)
+	}
+
+	if hits, _ := Survey(os.DirFS(root), filepath.Base(root)); len(hits) != 0 {
+		t.Errorf("hits = %+v, want none for a directory holding only a FIFO", hits)
+	}
+}
