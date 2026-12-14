@@ -151,6 +151,10 @@ jobs:
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ steps.app-token.outputs.token }}
+          # Commit through the GitHub API so the bot's commit is signed and
+          # passes the signed-commits branch rule; a plain git commit in the
+          # runner is unsigned.
+          sign-commits: true
           title: "feat: update osv-scalibr to ${{ needs.bump.outputs.short_commit }}"
           body: |
             Bumps `osv-scalibr` to https://github.com/google/osv-scalibr/commit/${{ needs.bump.outputs.commit }}
