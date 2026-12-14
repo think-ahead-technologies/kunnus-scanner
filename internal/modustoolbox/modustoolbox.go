@@ -4,6 +4,7 @@ package modustoolbox
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"path"
@@ -62,12 +63,11 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // git ref, emits one pkg:github package. A malformed or non-github manifest
 // yields no package (and no error): a single bad .mtb must not fail the scan.
 //
-// Running past maxLineBytes without finding a manifest line is logged with the
-// file's path: it is not a malformed manifest but an unread one, so it must not
-// pass as "this .mtb declares nothing". It is logged rather than returned, the
-// same rule platformio follows for its line bound: a returned error becomes a
-// plugin failure and a non-zero exit, and one oversized .mtb must not fail the
-// scan.
+// Running past maxLineBytes without finding a manifest line is different: it is
+// not a malformed manifest but an unread one, so it must not pass as "this .mtb
+// declares nothing". The error is logged with the file's path and returned, so
+// the plugin is recorded as failed (exit 1, SBOM written) — the same rule every
+// line-scanned manifest follows for its bound.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	sc := safeio.NewLineScanner(input.Reader, maxLineBytes)
 	for sc.Scan() {
@@ -84,6 +84,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 	}
 	if err := sc.Err(); err != nil {
 		slog.Warn("modustoolbox manifest truncated; its dependency is missing from the SBOM", "path", input.Path, "err", err)
+		return inventory.Inventory{}, fmt.Errorf("%s: %w", input.Path, err)
 	}
 	return inventory.Inventory{}, nil
 }

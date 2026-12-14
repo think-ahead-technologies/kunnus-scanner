@@ -708,10 +708,15 @@ for new code, all enforced in review:
   is a `*safeio.TooLargeError`, never a silent `io.LimitReader` truncation
   (golangci-lint's forbidigo rejects `io.LimitReader` outside `binclass` and
   `upload`). An extractor that hits the bound logs a WARN naming the path and
-  does not fail the plugin. A whole-document format (YAML, JSON, `.gitmodules`)
-  then emits nothing, since a cut document can end mid-value; a statement or
-  line format keeps the entries complete before the cut (`cmakedecl`, the line
-  scanners below). A parser behind a wrapper that already bounds its input
+  **returns the error** (wrapped with the path), so scalibr records a plugin
+  failure and the CLI exits 1 with the SBOM written — the same outcome as a
+  panic or a file over `--max-file-size` (CRA finding A1-08: a cut-short read
+  must not be silent in the exit code). A whole-document format (YAML, JSON,
+  `.gitmodules`) then emits nothing, since a cut document can end mid-value; a
+  statement or line format returns the entries complete before the cut
+  alongside the error (`cmakedecl`, the line scanners below). Only a read
+  error fails the plugin: a malformed but fully read file still yields no
+  packages and no error. A parser behind a wrapper that already bounds its input
   (`ManifestLicenseParser`, Survey's `runParser`) adds no cap of its own: an
   inner cap ends the read first and hides the wrapper's error.
   Directory walks check `d.Type().IsRegular()` before opening; path-based
@@ -720,7 +725,8 @@ for new code, all enforced in review:
 - **Line scanning** goes through `safeio.NewLineScanner` with a named bound
   (`safeio.MaxLineBytes` unless the format has its own), never bufio's silent
   64 KiB default, and the scanner's error is checked: a cut-short read is
-  returned or logged with the path, and partial results are kept. Parsers that
+  logged with the path and, in an extractor, returned (a plugin failure, see
+  above), and partial results are kept. Parsers that
   act on each line use `safeio.EachCompleteLine`, which drops the final line a
   read error may have cut mid-field.
 - **Panics** are isolated at three seams: `scan` wraps every extractor and

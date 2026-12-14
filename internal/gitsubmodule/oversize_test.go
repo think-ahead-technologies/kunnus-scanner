@@ -1,5 +1,5 @@
 // ABOUTME: Tests that a .gitmodules past its read bound is reported, never parsed from a cut-off prefix.
-// ABOUTME: A cut document can end mid-value, so it yields no components and a WARN naming its path.
+// ABOUTME: A cut document can end mid-value, so it yields no components, a WARN naming its path, and a plugin failure.
 package gitsubmodule
 
 import (
@@ -51,11 +51,11 @@ func TestParseGitmodules_OversizedIsTooLarge(t *testing.T) {
 	}
 }
 
-func TestExtract_OversizedIsLoggedNotFailed(t *testing.T) {
+func TestExtract_OversizedFailsThePlugin(t *testing.T) {
 	logs := captureSlog(t)
 	inv, err := New().Extract(context.Background(), &filesystem.ScanInput{Path: ".gitmodules", Reader: strings.NewReader(oversizedGitmodules())})
-	if err != nil {
-		t.Fatalf("Extract: err = %v, want nil (an oversized manifest is logged, not a plugin failure)", err)
+	if !errors.Is(err, safeio.ErrTooLarge) || !strings.Contains(err.Error(), ".gitmodules") {
+		t.Fatalf("Extract: err = %v, want safeio.ErrTooLarge naming .gitmodules (an unread manifest is a plugin failure)", err)
 	}
 	if len(inv.Packages) != 0 {
 		t.Errorf("Extract returned %d packages from a cut-off document, want 0", len(inv.Packages))

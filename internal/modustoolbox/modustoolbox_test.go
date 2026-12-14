@@ -3,8 +3,10 @@
 package modustoolbox
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -130,11 +132,11 @@ func writeFile(t *testing.T, path, data string) {
 }
 
 // A .mtb whose line runs past maxLineBytes was not understood, it was cut off.
-// That is logged with the file's path, the same rule platformio follows for its
-// line bound, rather than returned: an error here becomes a plugin failure and
-// a non-zero exit, and one oversized manifest must not fail the scan. The file
-// still yields no package, since no manifest line was read.
-func TestExtract_TruncatedManifestIsLogged(t *testing.T) {
+// That is logged with the file's path and returned, so the plugin is recorded
+// as failed and the scan exits non-zero (CRA A1-08): an unread manifest must
+// not pass as one that declares nothing. The file still yields no package,
+// since no manifest line was read.
+func TestExtract_TruncatedManifestFailsThePlugin(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "huge.mtb"), strings.Repeat("x", maxLineBytes+1)+"\n")
 
@@ -147,8 +149,8 @@ func TestExtract_TruncatedManifestIsLogged(t *testing.T) {
 	logs := captureSlog(t)
 	inv, err := New().Extract(context.Background(), &filesystem.ScanInput{Path: "huge.mtb", Reader: f})
 
-	if err != nil {
-		t.Fatalf("Extract: err = %v, want nil (the truncation is logged, not returned)", err)
+	if !errors.Is(err, bufio.ErrTooLong) || !strings.Contains(err.Error(), "huge.mtb") {
+		t.Fatalf("Extract: err = %v, want bufio.ErrTooLong naming huge.mtb (the truncation is a plugin failure)", err)
 	}
 	if len(inv.Packages) != 0 {
 		t.Errorf("Extract returned %d packages for a truncated manifest, want 0", len(inv.Packages))

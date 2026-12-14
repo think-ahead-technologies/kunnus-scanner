@@ -4,6 +4,7 @@ package arduino
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"path"
@@ -73,21 +74,27 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // Extract parses the matched file and emits one pkg:generic package per
 // component. A malformed file yields no packages (and no error): a single bad
 // manifest must not fail the scan.
+//
+// A read cut short (a file past maxFileBytes, a failed read) is different: the
+// file was not understood, it was not read. Whatever was read in full is still
+// returned, together with the error, so the plugin is recorded as failed and
+// the scan exits non-zero rather than passing the result off as complete.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	var specs []pkgSpec
+	var err error
 	if strings.EqualFold(path.Base(input.Path), libraryPropertiesName) {
-		p, err := parseLibraryProperties(input.Reader)
-		if err != nil {
+		var p *pkgSpec
+		if p, err = parseLibraryProperties(input.Reader); err != nil {
 			slog.Warn("arduino library.properties read failed; metadata may be incomplete", "path", input.Path, "err", err)
 		}
 		if p != nil {
 			specs = []pkgSpec{*p}
 		}
-	} else {
-		var err error
-		if specs, err = parseSketch(input.Reader); err != nil {
-			slog.Warn("arduino sketch profile not read; its pins are missing from the SBOM", "path", input.Path, "err", err)
-		}
+	} else if specs, err = parseSketch(input.Reader); err != nil {
+		slog.Warn("arduino sketch profile not read; its pins are missing from the SBOM", "path", input.Path, "err", err)
+	}
+	if err != nil {
+		err = fmt.Errorf("%s: %w", input.Path, err)
 	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
@@ -98,7 +105,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			Location: extractor.LocationFromPath(input.Path),
 		})
 	}
-	return inventory.Inventory{Packages: pkgs}, nil
+	return inventory.Inventory{Packages: pkgs}, err
 }
 
 // pkgSpec is one Arduino component: a library or platform core name and its

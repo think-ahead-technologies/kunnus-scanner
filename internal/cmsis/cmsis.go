@@ -4,6 +4,7 @@ package cmsis
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"path"
@@ -68,10 +69,15 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // Extract parses the solution's pack list and emits one package per resolvable
 // spec. A malformed file yields no packages (and no error): a single bad
 // csolution must not fail the scan.
+//
+// A file past its read bound, or a failed read, is different: it was not read,
+// so the error is returned and the plugin is recorded as failed (exit 1, SBOM
+// written) rather than passing "no packs" off as the file's content.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	specs, err := parseSolution(input.Reader)
 	if err != nil {
 		slog.Warn("cmsis solution not read; its packs are missing from the SBOM", "path", input.Path, "err", err)
+		err = fmt.Errorf("%s: %w", input.Path, err)
 	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
@@ -82,7 +88,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			Location: extractor.LocationFromPath(input.Path),
 		})
 	}
-	return inventory.Inventory{Packages: pkgs}, nil
+	return inventory.Inventory{Packages: pkgs}, err
 }
 
 // pkgSpec is one declared pack: the "Vendor/Pack" namespaced name and the

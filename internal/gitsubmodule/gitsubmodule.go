@@ -5,6 +5,7 @@ package gitsubmodule
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -69,15 +70,22 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // .git/index gitlink entries; without an index (an exported tree) the
 // components are emitted versionless. A malformed manifest yields no packages
 // (and no error): a single bad .gitmodules must not fail the scan.
+//
+// A manifest or index past its read bound, or a failed manifest read, is
+// different: it was not read, so the error is returned and the plugin is
+// recorded as failed (exit 1, SBOM written) rather than passing "no
+// submodules" or "no versions" off as the tree's content. An oversized index
+// still yields the submodules, versionless, alongside the error.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	subs, err := parseGitmodules(input.Reader)
 	if err != nil {
 		slog.Warn("gitmodules not read; its submodules are missing from the SBOM", "path", input.Path, "err", err)
+		return inventory.Inventory{}, fmt.Errorf("%s: %w", input.Path, err)
 	}
 	if len(subs) == 0 {
 		return inventory.Inventory{}, nil
 	}
-	shas := submoduleSHAs(input.FS, path.Dir(input.Path))
+	shas, err := submoduleSHAs(input.FS, path.Dir(input.Path))
 	pkgs := make([]*extractor.Package, 0, len(subs))
 	for _, s := range subs {
 		purlType, name := classifyURL(s.url)
@@ -91,7 +99,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			Location: extractor.LocationFromPath(input.Path),
 		})
 	}
-	return inventory.Inventory{Packages: pkgs}, nil
+	return inventory.Inventory{Packages: pkgs}, err
 }
 
 // submodule is one .gitmodules stanza: the worktree path the superproject
@@ -132,11 +140,16 @@ func parseGitmodules(r io.Reader) ([]submodule, error) {
 // failure — no .git (exported tarball), a worktree .git file instead of a
 // directory, an undecodable index — yields nil, and the caller emits
 // versionless components instead.
-func submoduleSHAs(fsys fs.FS, dir string) map[string]string {
+//
+// An index past safeio.MaxPackageDBBytes also yields nil, but with a
+// *safeio.TooLargeError naming it: it was not read, not absent, and the
+// caller fails the plugin rather than passing the missing versions off as an
+// exported tree's.
+func submoduleSHAs(fsys fs.FS, dir string) (map[string]string, error) {
 	name := path.Join(dir, ".git", "index")
 	f, err := safeio.Open(fsys, name)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer func() { _ = f.Close() }()
 	var idx index.Index
@@ -144,8 +157,9 @@ func submoduleSHAs(fsys fs.FS, dir string) map[string]string {
 	if err := index.NewDecoder(lr).Decode(&idx); err != nil {
 		if lr.Exceeded() {
 			slog.Warn("git index exceeds size limit; submodule versions omitted", "path", name, "limit", lr.Limit)
+			return nil, fmt.Errorf("%s: %w", name, &safeio.TooLargeError{Limit: lr.Limit})
 		}
-		return nil
+		return nil, nil
 	}
 	shas := make(map[string]string)
 	for _, e := range idx.Entries {
@@ -153,7 +167,7 @@ func submoduleSHAs(fsys fs.FS, dir string) map[string]string {
 			shas[e.Name] = e.Hash.String()
 		}
 	}
-	return shas
+	return shas, nil
 }
 
 // classifyURL maps a submodule remote URL to a PURL type and package name:

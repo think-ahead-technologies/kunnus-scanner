@@ -4,6 +4,7 @@ package cmake
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"path"
 	"strings"
@@ -63,10 +64,16 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // Files without declares (the overwhelming majority of CMake source) yield no
 // packages, and a malformed file yields no error: bad CMake must not fail the
 // scan.
+//
+// A file read only in part (past cmakedecl's bound, or a failed read) is
+// different: the declares before the cut are still emitted, and the error is
+// returned with them, so the plugin is recorded as failed (exit 1, SBOM
+// written) instead of passing the partial list off as the whole one.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	decls, err := cmakedecl.Parse(input.Reader)
 	if err != nil {
 		slog.Warn("cmake source not fully read; declares past the cut are missing from the SBOM", "path", input.Path, "err", err)
+		err = fmt.Errorf("%s: %w", input.Path, err)
 	}
 	pkgs := make([]*extractor.Package, 0, len(decls))
 	for _, d := range decls {
@@ -77,5 +84,5 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			Location: extractor.LocationFromPath(input.Path),
 		})
 	}
-	return inventory.Inventory{Packages: pkgs}, nil
+	return inventory.Inventory{Packages: pkgs}, err
 }

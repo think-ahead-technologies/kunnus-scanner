@@ -4,6 +4,7 @@ package espidf
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -79,6 +80,10 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // Extract parses the matched file and emits one package per component. A
 // malformed file yields no packages (and no error): a single bad manifest must
 // not fail the scan.
+//
+// A file past its read bound, or a failed read, is different: it was not read,
+// so the error is returned and the plugin is recorded as failed (exit 1, SBOM
+// written) rather than passing "no components" off as the file's content.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	var specs []pkgSpec
 	var err error
@@ -89,6 +94,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 	}
 	if err != nil {
 		slog.Warn("esp-idf component file not read; its components are missing from the SBOM", "path", input.Path, "err", err)
+		err = fmt.Errorf("%s: %w", input.Path, err)
 	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
@@ -99,7 +105,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			Location: extractor.LocationFromPath(input.Path),
 		})
 	}
-	return inventory.Inventory{Packages: pkgs}, nil
+	return inventory.Inventory{Packages: pkgs}, err
 }
 
 // pkgSpec is one parsed component: the PURL type, the (usually

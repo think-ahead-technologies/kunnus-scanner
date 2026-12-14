@@ -20,7 +20,7 @@ pipe-safe. Shell completion is built in — see [Shell completion](#shell-comple
 | Code | Meaning |
 |---|---|
 | 0 | Clean scan — every plugin ran without failure |
-| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail). A plugin that crashed on a crafted file, or a file over `--max-file-size`, is such a failure. A scan stopped by `--timeout` writes no SBOM. `upload` has its own exit-code table under [`kunnus upload`](#kunnus-upload-sbom-file) |
+| 1 | Error, **or** a degraded scan: the SBOM was still written, but one or more plugins failed (the error message lists them; re-run with `--verbosity info` for per-plugin detail). A plugin that crashed on a crafted file, a file over `--max-file-size`, or a manifest an extractor could read only in part (a line or file past the parser's bound) is such a failure. A scan stopped by `--timeout` writes no SBOM. `upload` has its own exit-code table under [`kunnus upload`](#kunnus-upload-sbom-file) |
 
 ## Shared `sbom` flags
 
@@ -77,6 +77,12 @@ that a crafted input costs at most the data in that input, never the scan:
   package metadata is decompressed under the same bound; going over is an
   explicit, logged error, not a silently truncated parse. Files that
   extractors read are capped by `--max-file-size`.
+- **Truncation fails the plugin.** When an extractor cannot read a manifest
+  in full — a line longer than the parser's line bound, or a file past its
+  size bound — the entries read before the cut are kept, and the extractor is
+  reported as a failed plugin: exit code 1, warning naming the plugin and the
+  file path, SBOM still written. An attacker-padded manifest therefore cannot
+  hide the entries below the padding behind a clean exit code.
 - **Scans end.** `--timeout` (default 30 minutes) bounds the whole scan,
   including network steps. Raise it for very large images; `0` turns it off.
 
