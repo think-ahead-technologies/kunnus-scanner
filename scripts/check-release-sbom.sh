@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: Sanity-checks a release SBOM before it is signed and published: CycloneDX 1.6, no test fixtures,
-# ABOUTME: Go standard library present, and the kunnus main module (binary SBOMs) or root component (source SBOM).
+# ABOUTME: and the Go standard library plus kunnus main module (binary SBOMs) or the root component (source SBOM).
 set -euo pipefail
 
 # usage: check-release-sbom.sh source <sbom.cdx.json>
@@ -13,8 +13,11 @@ set -euo pipefail
 #   * the go/binary extractor not running, which leaves a near-empty SBOM,
 #     or missing modules: given the binary, every module `go version -m`
 #     reports as linked must be a component;
-#   * the standard library missing — it is linked into every binary and
-#     carries its own advisories.
+#   * the standard library missing from a binary SBOM — it is linked into
+#     every binary and carries its own advisories. Only binary SBOMs are
+#     checked: the go/binary extractor reads the toolchain from the build info
+#     (pkg:golang/go), while a source tree's go/toolchain directive is only a
+#     minimum version, so scalibr's go.mod extractor leaves the stdlib out.
 
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ] || { [ "$1" != source ] && [ "$1" != binary ]; } ||
 	{ [ "$1" = source ] && [ "$#" -ne 2 ]; }; then
@@ -52,12 +55,6 @@ if [ -n "$fixtures" ]; then
 	error "components found under testdata/: $(echo "$fixtures" | head -5 | tr '\n' ' ')"
 fi
 
-# Repo mode names the standard library pkg:golang/stdlib (from go.mod's go
-# directive); the go/binary extractor names it pkg:golang/go (from the
-# binary's build info).
-jq -e '[.components[]? | select((.purl // "") | test("^pkg:golang/(stdlib|go)@"))] | length > 0' "$sbom" >/dev/null ||
-	error "no Go standard library component (pkg:golang/stdlib or pkg:golang/go)"
-
 count=$(jq '[.components[]?] | length' "$sbom")
 case "$kind" in
 source)
@@ -65,6 +62,8 @@ source)
 	[ "$name" = "kunnus-scanner" ] || error "root component is '${name}', want kunnus-scanner"
 	;;
 binary)
+	jq -e '[.components[]? | select((.purl // "") | test("^pkg:golang/go@"))] | length > 0' "$sbom" >/dev/null ||
+		error "no Go standard library component (pkg:golang/go from the binary's build info)"
 	jq -e --arg m "pkg:golang/${main_module}@" \
 		'[.components[]? | select((.purl // "") | startswith($m))] | length > 0' "$sbom" >/dev/null ||
 		error "main module ${main_module} not found (did the go/binary extractor run?)"
