@@ -40,30 +40,51 @@ type RootFS struct {
 	fsys   fs.FS    // os.DirFS(dir): resolution and metadata
 }
 
-// OpenRoot opens dir as a RootFS. dir is made absolute and its own symlinks
-// are evaluated once, so the os.Root handle, the metadata lookups and Dir()
-// (which modes pass to scalibr as ScanRoot.Path) all name one directory even
-// when dir is itself a link. The returned RootFS holds an open directory
-// handle until Close; modes release it through mode.Plan.Close.
+// OpenRoot opens dir as a RootFS. The os.Root handle is opened on dir as
+// given, so the kernel follows any link in it, kernel magic links such as
+// /proc/<pid>/root included. dir's symlinks are then evaluated once, and the
+// evaluated path is kept only if it names the directory the handle holds. That
+// way the os.Root handle, the metadata lookups and Dir() (which modes pass to
+// scalibr as ScanRoot.Path) all name one directory even when dir is itself a
+// link. The returned RootFS holds an open directory handle until Close; modes
+// release it through mode.Plan.Close.
 func OpenRoot(dir string) (*RootFS, error) {
-	canon, err := filepath.EvalSymlinks(dir)
+	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	canon, err = filepath.Abs(canon)
+	root, err := os.OpenRoot(abs)
 	if err != nil {
 		return nil, err
 	}
-	root, err := os.OpenRoot(canon)
-	if err != nil {
-		return nil, err
-	}
+	canon := canonicalRoot(abs, root)
 	return &RootFS{dir: canon, root: root, opener: root.FS(), fsys: os.DirFS(canon)}, nil
 }
 
-// Dir returns the canonical root directory: absolute, with its symlinks
-// evaluated. It is the path to give scalibr as ScanRoot.Path, and the base for
-// any absolute skip path, so that both match what the scan walks.
+// canonicalRoot returns abs with its symlinks evaluated if that path names the
+// directory root holds, and abs itself otherwise. Evaluation reads each link's
+// text, and a magic link's text is not its target: /proc/<pid>/root reads as
+// "/" from another mount namespace, which would put the scan on the host.
+func canonicalRoot(abs string, root *os.Root) string {
+	canon, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return abs
+	}
+	held, err := root.Stat(".")
+	if err != nil {
+		return abs
+	}
+	named, err := os.Stat(canon)
+	if err != nil || !os.SameFile(held, named) {
+		return abs
+	}
+	return canon
+}
+
+// Dir returns the root directory: absolute, and with its symlinks evaluated
+// unless that would name a different directory than the one opened (a kernel
+// magic link). It is the path to give scalibr as ScanRoot.Path, and the base
+// for any absolute skip path, so that both match what the scan walks.
 func (r *RootFS) Dir() string { return r.dir }
 
 // Close releases the root directory handle.
