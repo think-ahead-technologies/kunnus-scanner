@@ -29,6 +29,7 @@ func TestOSScan_AbsoluteOSReleaseLinkResolvesInsideRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
+	t.Cleanup(func() { _ = plan.Close() })
 	res, err := scan.Run(context.Background(), plan.Config)
 	if err != nil {
 		t.Fatalf("Run: %v", err)

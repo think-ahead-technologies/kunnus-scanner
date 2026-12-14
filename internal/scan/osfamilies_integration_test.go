@@ -65,6 +65,7 @@ func TestOSFamilies_EndToEnd(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Plan(%s): %v", dir, err)
 			}
+			t.Cleanup(func() { _ = plan.Close() })
 			res, err := scan.Run(context.Background(), plan.Config)
 			if err != nil {
 				t.Fatalf("Run(%s): %v", dir, err)

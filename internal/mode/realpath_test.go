@@ -86,6 +86,9 @@ func selectablePlugins(t *testing.T) []plugin.Plugin {
 		if err != nil {
 			t.Fatalf("os Plan(%s): %v", target, err)
 		}
+		// The plan holds the root directory open; Windows cannot delete it
+		// in t.TempDir's cleanup until it is released.
+		t.Cleanup(func() { _ = plan.Close() })
 		out = append(out, plan.Config.Plugins...)
 	}
 
