@@ -22,12 +22,31 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
 )
 
+// planOS plans an os-mode scan and releases the plan's scan-root handle when
+// the test ends. The handle keeps the root directory open, and Windows refuses
+// to delete an open directory, so t.TempDir's cleanup would fail without it.
+func planOS(t *testing.T, root string, overrides mode.Overrides) (*mode.Plan, error) {
+	t.Helper()
+	plan, err := New().Plan(context.Background(), root, overrides)
+	if err == nil {
+		if plan.Close == nil {
+			t.Fatal("Plan.Close must release the confined filesystem")
+		}
+		t.Cleanup(func() {
+			if err := plan.Close(); err != nil {
+				t.Errorf("close plan: %v", err)
+			}
+		})
+	}
+	return plan, err
+}
+
 func TestPlan_LinuxWithDpkgFixture(t *testing.T) {
 	root := t.TempDir()
 	mkdir(t, filepath.Join(root, "var", "lib", "dpkg"))
 	writeFile(t, filepath.Join(root, "var", "lib", "dpkg", "status"), "")
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -55,7 +74,7 @@ func TestPlan_LinuxWithDpkgFixture(t *testing.T) {
 
 func TestPlan_LinuxNoDistroFallsBackToAll(t *testing.T) {
 	root := t.TempDir() // empty — no os-release, no package DB
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -78,7 +97,7 @@ func TestPlan_LinuxNoDistroFallsBackToAll(t *testing.T) {
 
 func TestPlan_WindowsTarget(t *testing.T) {
 	root := t.TempDir()
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "windows"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "windows"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -109,7 +128,7 @@ func TestPlan_WindowsTarget(t *testing.T) {
 }
 
 func TestPlan_MacTarget(t *testing.T) {
-	plan, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{TargetOS: "mac"})
+	plan, err := planOS(t, t.TempDir(), mode.Overrides{TargetOS: "mac"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -120,7 +139,7 @@ func TestPlan_MacTarget(t *testing.T) {
 }
 
 func TestPlan_UnsupportedTargetOS(t *testing.T) {
-	_, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{TargetOS: "plan9"})
+	_, err := planOS(t, t.TempDir(), mode.Overrides{TargetOS: "plan9"})
 	if err == nil {
 		t.Fatal("expected error for unsupported target OS, got nil")
 	}
@@ -129,7 +148,7 @@ func TestPlan_UnsupportedTargetOS(t *testing.T) {
 func TestPlan_DarwinIsNotAccepted(t *testing.T) {
 	// detect.Host() always converts darwin → "mac"; the flag advertises only mac.
 	// "darwin" passed explicitly must be rejected to match the documented contract.
-	_, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{TargetOS: "darwin"})
+	_, err := planOS(t, t.TempDir(), mode.Overrides{TargetOS: "darwin"})
 	if err == nil {
 		t.Fatal("expected error for TargetOS=darwin, got nil")
 	}
@@ -144,7 +163,7 @@ func TestPlan_AutoDetectMatchesHost(t *testing.T) {
 	}
 
 	root := t.TempDir()
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planOS(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -155,7 +174,7 @@ func TestPlan_AutoDetectMatchesHost(t *testing.T) {
 
 func TestPlan_DisableOverrideTrimsPluginSet(t *testing.T) {
 	root := t.TempDir()
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -166,7 +185,7 @@ func TestPlan_DisableOverrideTrimsPluginSet(t *testing.T) {
 	for _, p := range plan.Config.Plugins {
 		all = append(all, p.Name())
 	}
-	if _, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux", DisablePlugins: all}); err == nil {
+	if _, err := planOS(t, root, mode.Overrides{TargetOS: "linux", DisablePlugins: all}); err == nil {
 		t.Fatalf("expected error when all plugins disabled, got plan with %d plugins", len(plan.Config.Plugins))
 	}
 }
@@ -216,7 +235,7 @@ func TestPlan_IncludesInstalledLanguageExtractors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			plan, err := New().Plan(context.Background(), tc.root, mode.Overrides{TargetOS: tc.targetOS})
+			plan, err := planOS(t, tc.root, mode.Overrides{TargetOS: tc.targetOS})
 			if err != nil {
 				t.Fatalf("Plan: %v", err)
 			}
@@ -239,7 +258,7 @@ func TestPlan_IncludesInstalledLanguageExtractors(t *testing.T) {
 }
 
 func TestPlan_DisableLanguageExtractor(t *testing.T) {
-	plan, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{
+	plan, err := planOS(t, t.TempDir(), mode.Overrides{
 		TargetOS:       "linux",
 		DisablePlugins: []string{"go/binary"},
 	})
@@ -277,7 +296,7 @@ func TestPseudoFSDirs(t *testing.T) {
 	if got := pseudoFSDirs(root); got != nil {
 		t.Errorf("pseudoFSDirs(%q) = %v, want nil for a non-root scan root", root, got)
 	}
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -294,7 +313,7 @@ func TestPlan_LinuxRootComponentFromOSRelease(t *testing.T) {
 	writeFile(t, filepath.Join(root, "etc", "os-release"),
 		"NAME=\"Alpine Linux\"\nID=alpine\nVERSION_ID=3.18.4\nPRETTY_NAME=\"Alpine Linux v3.18\"\n")
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -310,7 +329,7 @@ func TestPlan_LinuxRootComponentFallsBackToDirName(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "firmware-rootfs")
 	mkdir(t, root)
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, root, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -342,7 +361,7 @@ func writeFile(t *testing.T, path, content string) {
 // ErrNoLinkInfo. A wrapper around scalibrfs.DirFS that drops ReadLink would
 // otherwise only show up as silently missing OS/ownership data.
 func TestPlan_ScanRootFSReportsSymlinks(t *testing.T) {
-	plan, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, t.TempDir(), mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -434,7 +453,7 @@ func TestRunnable_WindowsRunningSystemExtractors(t *testing.T) {
 // refuses at scan time ("scanner isn't scanning the host it's run from
 // directly") fails the whole scan.
 func TestPlan_WindowsConfigPassesScalibrValidation(t *testing.T) {
-	plan, err := New().Plan(context.Background(), t.TempDir(), mode.Overrides{TargetOS: "windows"})
+	plan, err := planOS(t, t.TempDir(), mode.Overrides{TargetOS: "windows"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -455,7 +474,7 @@ func TestPlan_LiveHostRootSetsRunningSystem(t *testing.T) {
 	if host != "linux" && host != "darwin" && host != "windows" {
 		t.Skipf("no os-mode target for host %s", host)
 	}
-	plan, err := New().Plan(context.Background(), detect.HostRoot(), mode.Overrides{})
+	plan, err := planOS(t, detect.HostRoot(), mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}

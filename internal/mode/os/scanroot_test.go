@@ -20,7 +20,7 @@ func TestPlan_ScanRootIsConfined(t *testing.T) {
 			mkdir(t, filepath.Join(root, "var", "lib", "dpkg"))
 			writeFile(t, filepath.Join(root, "var", "lib", "dpkg", "status"), "")
 
-			plan, err := New().Plan(context.Background(), root, mode.Overrides{TargetOS: target})
+			plan, err := planOS(t, root, mode.Overrides{TargetOS: target})
 			if err != nil {
 				t.Fatalf("Plan: %v", err)
 			}
@@ -44,7 +44,7 @@ func TestPlan_SymlinkedRootIsCanonicalised(t *testing.T) {
 		t.Skipf("symlinks unsupported: %v", err)
 	}
 
-	plan, err := New().Plan(context.Background(), link, mode.Overrides{TargetOS: "linux"})
+	plan, err := planOS(t, link, mode.Overrides{TargetOS: "linux"})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}

@@ -18,7 +18,7 @@ func TestPlan_ScanRootIsConfined(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/x\n\ngo 1.21\n")
 
-	plan, err := New().Plan(context.Background(), root, mode.Overrides{})
+	plan, err := planRepo(t, root, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestPlan_SymlinkedRootIsCanonicalised(t *testing.T) {
 		t.Skipf("symlinks unsupported: %v", err)
 	}
 
-	plan, err := New().Plan(context.Background(), link, mode.Overrides{})
+	plan, err := planRepo(t, link, mode.Overrides{})
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
