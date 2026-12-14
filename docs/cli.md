@@ -79,10 +79,12 @@ that a crafted input costs at most the data in that input, never the scan:
   extractors read are capped by `--max-file-size`.
 - **Truncation fails the plugin.** When an extractor cannot read a manifest
   in full — a line longer than the parser's line bound, or a file past its
-  size bound — the entries read before the cut are kept, and the extractor is
-  reported as a failed plugin: exit code 1, warning naming the plugin and the
-  file path, SBOM still written. An attacker-padded manifest therefore cannot
-  hide the entries below the padding behind a clean exit code.
+  size bound — the extractor is reported as a failed plugin: exit code 1,
+  warning naming the plugin and the file path, SBOM still written. Only line
+  and statement formats keep entries that were complete before the cut.
+  Whole-document formats (such as YAML, JSON, and `.gitmodules`) emit no
+  entries from that file when the read fails. An attacker-padded manifest
+  therefore cannot hide the entries below the padding behind a clean exit code.
 - **Scans end.** `--timeout` (default 30 minutes) bounds the whole scan,
   including network steps. Raise it for very large images; `0` turns it off.
 
