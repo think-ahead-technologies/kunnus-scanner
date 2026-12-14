@@ -23,10 +23,12 @@ import (
 //     path component by component, and doing that for every metadata call made
 //     full OS scans several times slower. A tree mutated during the scan could
 //     therefore make those return host metadata or directory listings, but
-//     never host file content.
+//     never host file content: a directory open re-checks the opened handle
+//     and refuses anything that is no longer a directory.
 //   - Open serves directories and regular files only. A FIFO, socket or device
-//     is refused from its metadata, before any open call, so it cannot block or
-//     stream forever.
+//     is refused from its metadata, so it cannot block or stream forever. On a
+//     tree mutated during the scan, a regular file swapped for a FIFO between
+//     that check and the open can still block the open.
 //
 // It implements fs.ReadDirFS and fs.StatFS (scalibr's FS interface) and
 // fs.ReadLinkFS, so safeio.Open, ReadFile and Exists keep resolving links over
@@ -84,11 +86,32 @@ func (r *RootFS) Open(name string) (fs.File, error) {
 	case fi.IsDir():
 		// A directory handle yields entry names, never file content; scanners
 		// open one per directory they walk, so it skips os.Root's per-component
-		// walk like the other metadata calls.
-		return r.fsys.Open(p)
+		// walk like the other metadata calls. os.DirFS follows links, so the
+		// handle is re-checked: a directory swapped for a link to a file after the
+		// Lstat above must not come back as readable content.
+		f, err := r.fsys.Open(p)
+		if err != nil {
+			return nil, err
+		}
+		return requireDir(f, name)
 	default:
 		return nil, &fs.PathError{Op: "open", Path: name, Err: ErrNotRegular}
 	}
+}
+
+// requireDir returns f if the opened object is a directory. Otherwise it closes
+// f and returns an ErrNotRegular error, so no file content leaks through a
+// directory open.
+func requireDir(f fs.File, name string) (fs.File, error) {
+	fi, err := f.Stat()
+	if err == nil && fi.IsDir() {
+		return f, nil
+	}
+	_ = f.Close()
+	if err == nil {
+		err = ErrNotRegular
+	}
+	return nil, &fs.PathError{Op: "open", Path: name, Err: err}
 }
 
 // Stat describes name after resolving it inside the root.
