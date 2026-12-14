@@ -1,5 +1,5 @@
 // ABOUTME: Tests for the line scanner helpers: the token bound, and dropping a final line cut short by a read error.
-// ABOUTME: Covers a clean read, a failing reader, a size-bounded reader, and an over-long line.
+// ABOUTME: Covers a clean read, a failing reader (mid-line and after a newline), a size-bounded reader, and an over-long line.
 package safeio
 
 import (
@@ -66,6 +66,40 @@ func TestEachCompleteLine_SizeBoundDropsTheCutLine(t *testing.T) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
 	if want := []string{"name=Servo"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
+func TestEachCompleteLine_ReadErrorAfterNewlineKeepsTheLastLine(t *testing.T) {
+	// The stream breaks off right after a newline: the last line was read in
+	// full, so it is kept even though the read error is still returned.
+	got, err := collectLines(t, &failAtEOF{strings.NewReader("name=Servo\nversion=1.2.34\n")}, 1024)
+	if !errors.Is(err, errBroken) {
+		t.Fatalf("err = %v, want the read error", err)
+	}
+	if want := []string{"name=Servo", "version=1.2.34"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
+func TestEachCompleteLine_SizeBoundOnLineBoundaryKeepsTheLastLine(t *testing.T) {
+	// The bound falls exactly after the second line's newline.
+	input := "name=Servo\nversion=1.2.34\nlicense=MIT\n"
+	got, err := collectLines(t, LimitReader(strings.NewReader(input), int64(len("name=Servo\nversion=1.2.34\n"))), 1024)
+	if !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("err = %v, want ErrTooLarge", err)
+	}
+	if want := []string{"name=Servo", "version=1.2.34"}; !slices.Equal(got, want) {
+		t.Errorf("lines = %q, want %q", got, want)
+	}
+}
+
+func TestEachCompleteLine_CRLFLineBeforeReadErrorIsKept(t *testing.T) {
+	got, err := collectLines(t, &failAtEOF{strings.NewReader("a=1\r\nb=2\r\n")}, 1024)
+	if !errors.Is(err, errBroken) {
+		t.Fatalf("err = %v, want the read error", err)
+	}
+	if want := []string{"a=1", "b=2"}; !slices.Equal(got, want) {
 		t.Errorf("lines = %q, want %q", got, want)
 	}
 }
