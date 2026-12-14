@@ -32,7 +32,9 @@ encoder; the scanner library does the extraction work.
    the value arrived on rather than matching on message text.
 4. Each `internal/mode/<x>/` package builds a `*scalibr.ScanConfig` from a path
    plus `mode.Overrides`. Its only I/O is calls into `detect`, `ecosystem`, or
-   `osfamily` — no raw filesystem reads of its own.
+   `osfamily` — no raw filesystem reads of its own. A filesystem mode opens its
+   scan root once with `safeio.OpenRoot` and hands that one confined view to
+   every reader, scalibr's extractors included (see "Untrusted input").
 5. **Every scan flavour is a `mode.Mode`; the runner dispatches on the plan.**
    `internal/mode/container/` implements `mode.Mode` like repo and os — its
    `Plan` just takes an image reference instead of a filesystem path, opens the
@@ -92,7 +94,7 @@ encoder; the scanner library does the extraction work.
 | `hashes` | shared `hashes.Map`/`Hash` types every hash-evidence source produces | scalibr, modes, CLI, encoding |
 | `guard` | turning a recovered panic into an error that never echoes input bytes | everything else |
 | `yamlx` | the panic-safe `Unmarshal` every kunnus YAML read goes through (yaml.v3) | everything else |
-| `safeio` | size-bounded reads, bounded zstd decoding, root-confined regular-file opens over `fs.FS` | scalibr, modes, CLI, encoding |
+| `safeio` | size-bounded reads, bounded zstd decoding, root-confined regular-file opens over `fs.FS`, the confined scan-root filesystem (`RootFS`) | scalibr, modes, CLI, encoding |
 | `apkchecksum` | recovers apk pull-checksums scalibr's apk extractor drops → `hashes.Map` | modes, CLI, encoding |
 | `vendored` | vendored C/C++ library-directory detection over an `fs.FS` + per-file digests → `pkg:generic` components | scalibr, modes, CLI, encoding, the host filesystem |
 | `fswalk` | the one list of directory names every walk skips, and the per-name exceptions a caller may carve out of it | everything else |
@@ -678,6 +680,27 @@ for new code, all enforced in review:
 
 - **YAML** goes through `yamlx.Unmarshal`, never `yaml.Unmarshal` directly:
   gopkg.in/yaml.v3 v3.0.1 panics on crafted merge keys and is archived.
+- **Scan roots** are a `safeio.RootFS` (`safeio.OpenRoot`), never
+  `scalibrfs.DirFS`/`os.DirFS`: `mode/repo` and `mode/os` hand it to scalibr as
+  `ScanRoots[0].FS` and to their own readers. Links resolve inside the root as a
+  chroot would, and file content is opened through an `os.Root`, so scalibr's
+  extractors (which open neighbouring files such as `etc/os-release` directly)
+  cannot reach the scanning host either. Drift-guarded by
+  `TestPlan_ScanRootIsConfined` in both modes. `OpenRoot` evaluates the root
+  path's own symlinks once; `RootFS.Dir()` is the canonical root and is what
+  modes pass as `ScanRoot.Path` and use for absolute skip paths, so the
+  handle, the metadata lookups and scalibr's walk all name one directory.
+  Windows link targets (backslashes, drive, UNC and `\\?\` volumes) are
+  parsed by `splitLinkTarget`; any volume re-anchors at the root like an
+  absolute unix target.
+- **Real-path readers.** A scalibr plugin that reads by `ScanInput.Root` or
+  `GetRealPath()` bypasses `RootFS`. Every such plugin a default os or repo
+  scan can select is audited in `realPathReaders`
+  (`internal/mode/realpath_test.go`), which greps the scalibr source of each
+  selectable plugin and fails on an unaudited hit or a stale entry, so a
+  scalibr upgrade cannot add one silently. Today: `os/rpm` and `os/winget`,
+  which only join `Root` with the path the walk reached without following
+  links. Plugins added with `--enable` are outside the guard.
 - **Reads** of files kunnus opens itself use `safeio`: `safeio.Open`/`ReadFile`
   (regular files only; symlinks resolved inside the scan root, so an absolute
   link in a mounted rootfs means the rootfs's file, not the host's) and an

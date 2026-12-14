@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/osfamily"
 	"github.com/think-ahead/kunnus-scanner/internal/ownership"
 	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // Mode implements mode.Mode for OS-package scans.
@@ -47,12 +49,29 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		targetOS = detect.Host()
 	}
 
+	// One confined view of the scan root serves detection, ownership and
+	// scalibr's extractors alike: links resolve inside the root, as a chroot at
+	// the root would, so an absolute etc/os-release link in a mounted firmware
+	// image names the image's file, never the scanning host's.
+	rootFS, err := safeio.OpenRoot(abs)
+	if err != nil {
+		return nil, fmt.Errorf("open scan root: %w", err)
+	}
+	// The plan owns the root handle from here: on success the runner releases
+	// it through Plan.Close; if planning fails, it is released here.
+	planned := false
+	defer func() {
+		if !planned {
+			_ = rootFS.Close()
+		}
+	}()
+
 	var pluginNames []string
 	var component bom.ComponentInfo
 
 	switch targetOS {
 	case "linux":
-		families := osfamily.LinuxDistroFamilies(scalibrfs.DirFS(abs))
+		families := osfamily.LinuxDistroFamilies(rootFS)
 		if len(families) == 0 {
 			// No distro fingerprint at the scan root: enable every Linux
 			// extractor so an unrecognised root is still scanned.
@@ -60,7 +79,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		} else {
 			pluginNames = osfamily.LinuxPluginsFor(families)
 		}
-		component = linuxRootComponent(abs)
+		component = linuxRootComponent(rootFS, abs)
 	case "windows":
 		pluginNames = osfamily.WindowsPlugins()
 		component = bom.ComponentInfo{
@@ -146,23 +165,26 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 
 	cfg := &scalibr.ScanConfig{
 		ScanRoots: []*scalibrfs.ScanRoot{{
-			FS:   scalibrfs.DirFS(abs),
-			Path: abs,
+			FS:   rootFS,
+			Path: rootFS.Dir(),
 		}},
 		Plugins:      plugins,
 		Capabilities: caps,
 		DirsToSkip:   pseudoFSDirs(abs),
 	}
 
+	planned = true
 	return &mode.Plan{
 		Config: cfg,
+		// Releases the scan root's directory handle once scan and encode are done.
+		Close: rootFS.Close,
 		// An OS scan analyses built artifacts (installed packages, binaries),
 		// so its generation context is post-build.
 		Lifecycle: bom.LifecyclePostBuild,
 		Component: component,
 		// dpkg/apk file ownership at the scan root, so the encoder can suppress
 		// binary-classifier pkg:generic twins of packaged binaries by path.
-		OwnedFiles: ownership.Scan(scalibrfs.DirFS(abs)),
+		OwnedFiles: ownership.Scan(rootFS),
 	}, nil
 }
 
@@ -221,8 +243,8 @@ func pseudoFSDirs(abs string) []string {
 // identity container mode gives an image's OS. A root that declares no distro
 // (extracted firmware, a bare directory) falls back to the directory's name
 // with no version, rather than inventing one.
-func linuxRootComponent(abs string) bom.ComponentInfo {
-	if id, version, ok := osfamily.LinuxOSRelease(scalibrfs.DirFS(abs)); ok {
+func linuxRootComponent(rootFS fs.FS, abs string) bom.ComponentInfo {
+	if id, version, ok := osfamily.LinuxOSRelease(rootFS); ok {
 		return bom.ComponentInfo{Name: id, Version: version, Type: bom.ComponentTypeOS}
 	}
 	return bom.ComponentInfo{Name: filepath.Base(abs), Type: bom.ComponentTypeOS}

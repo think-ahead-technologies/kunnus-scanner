@@ -53,8 +53,14 @@ func TestPlan_DetectsGoEcosystem(t *testing.T) {
 	if len(plan.Config.ScanRoots) != 1 {
 		t.Fatalf("want 1 scan root, got %d", len(plan.Config.ScanRoots))
 	}
-	if plan.Config.ScanRoots[0].Path != root {
-		t.Errorf("ScanRoots[0].Path = %q, want %q", plan.Config.ScanRoots[0].Path, root)
+	// ScanRoot.Path is the canonical root (symlinks evaluated): on macOS the
+	// temp dir lives under /var, itself a link to /private/var.
+	wantRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Config.ScanRoots[0].Path != wantRoot {
+		t.Errorf("ScanRoots[0].Path = %q, want %q", plan.Config.ScanRoots[0].Path, wantRoot)
 	}
 	if len(plan.Config.Plugins) == 0 {
 		t.Error("expected at least one plugin for a go.mod project")

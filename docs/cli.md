@@ -67,10 +67,11 @@ that a crafted input costs at most the data in that input, never the scan:
   sockets and devices found while walking a source tree are skipped (as
   scalibr's own walk does), so a committed `package-lock.json -> /dev/zero`
   or a FIFO in an unpacked firmware tree cannot exhaust memory or hang the
-  scan. When `sbom os` reads a mounted root's own metadata (`etc/os-release`,
-  package databases, copyright files), symlinks are resolved *inside* that
-  root: an absolute link such as `etc/os-release -> /usr/lib/os-release`
-  means the image's file, never the scanning host's.
+  scan. Every read of a scanned root, by kunnus and by the extractors alike,
+  resolves symlinks *inside* that root: in a mounted firmware image an
+  absolute link such as `etc/os-release -> /usr/lib/os-release` means the
+  image's file, never the scanning host's, so packages are attributed to the
+  image's own distribution.
 - **Reads and decompression are bounded.** Lockfiles and manifests parsed by
   kunnus are capped at 64 MiB, package databases at 256 MiB, and compressed
   package metadata is decompressed under the same bound; going over is an
