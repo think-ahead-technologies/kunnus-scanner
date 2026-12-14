@@ -26,8 +26,10 @@ func TestRequireDirRefusesAFileHandle(t *testing.T) {
 	if got != nil {
 		t.Fatal("requireDir(file handle) returned a handle; a swapped path must never yield file content")
 	}
-	if _, err := f.Stat(); !errors.Is(err, os.ErrClosed) {
-		t.Errorf("file handle still open after refusal (Stat err = %v); requireDir must close it", err)
+	// A second Close reports os.ErrClosed on every OS; Stat on a closed handle
+	// does not (Windows reports an invalid handle instead).
+	if err := f.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("file handle still open after refusal (Close err = %v); requireDir must close it", err)
 	}
 }
 
