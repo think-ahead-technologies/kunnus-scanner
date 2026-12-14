@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -78,7 +79,7 @@ func (*Mode) Plan(_ context.Context, path string, ov mode.Overrides) (*mode.Plan
 		} else {
 			pluginNames = osfamily.LinuxPluginsFor(families)
 		}
-		component = linuxRootComponent(abs)
+		component = linuxRootComponent(rootFS, abs)
 	case "windows":
 		pluginNames = osfamily.WindowsPlugins()
 		component = bom.ComponentInfo{
@@ -242,8 +243,8 @@ func pseudoFSDirs(abs string) []string {
 // identity container mode gives an image's OS. A root that declares no distro
 // (extracted firmware, a bare directory) falls back to the directory's name
 // with no version, rather than inventing one.
-func linuxRootComponent(abs string) bom.ComponentInfo {
-	if id, version, ok := osfamily.LinuxOSRelease(scalibrfs.DirFS(abs)); ok {
+func linuxRootComponent(rootFS fs.FS, abs string) bom.ComponentInfo {
+	if id, version, ok := osfamily.LinuxOSRelease(rootFS); ok {
 		return bom.ComponentInfo{Name: id, Version: version, Type: bom.ComponentTypeOS}
 	}
 	return bom.ComponentInfo{Name: filepath.Base(abs), Type: bom.ComponentTypeOS}

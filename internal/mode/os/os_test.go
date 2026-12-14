@@ -20,6 +20,7 @@ import (
 	"github.com/think-ahead/kunnus-scanner/internal/mode"
 	"github.com/think-ahead/kunnus-scanner/internal/osfamily"
 	"github.com/think-ahead/kunnus-scanner/internal/pluginset"
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
 // planOS plans an os-mode scan and releases the plan's scan-root handle when
@@ -491,5 +492,24 @@ func TestPlan_LiveHostRootSetsRunningSystem(t *testing.T) {
 				t.Errorf("live Windows host: %s missing from plan", want)
 			}
 		}
+	}
+}
+
+func TestLinuxRootComponentReadsTheViewItIsGiven(t *testing.T) {
+	scanned := t.TempDir()
+	writeFile(t, filepath.Join(scanned, "etc", "os-release"), "ID=alpine\nVERSION_ID=3.18.4\n")
+	rootFS, err := safeio.OpenRoot(scanned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rootFS.Close() })
+	// abs names a different, empty tree: identity must come from the plan's one
+	// confined view, never from re-opening the path, which may have been retargeted.
+	abs := filepath.Join(t.TempDir(), "rootlink")
+	mkdir(t, abs)
+
+	got := linuxRootComponent(rootFS, abs)
+	if got.Name != "alpine" || got.Version != "3.18.4" {
+		t.Errorf("linuxRootComponent = %q@%q; want alpine@3.18.4 from the confined view", got.Name, got.Version)
 	}
 }
