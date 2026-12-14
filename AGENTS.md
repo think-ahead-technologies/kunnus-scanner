@@ -551,6 +551,42 @@ BSP/firmware kernels.
 `os/spack` (HPC package manager) was also audited and deliberately skipped —
 supercomputing installs are out of target profile (#68).
 
+## Windows OS identity (CPE for the host operating system)
+
+On a live Windows host, scalibr's `windows/regosversion` (and
+`windows/dismpatch`) emit the running OS as one package: the name is a
+release token from scalibr's winproducts table (`windows_server_2022`,
+`windows_server_2022:23H2`, `windows_10:22H2`), the version the full build
+(`10.0.20348.2322`), and the purl `pkg:generic/microsoft/<token>@<build>`.
+The PURL heuristic would make that `cpe:2.3:a:<token>:<token>:...` — no vendor,
+application part, a product NVD never filed — so no Windows advisory could
+ever match the host. `injectCPEsCDX` recognises the package by its
+`winmeta.OSVersion` metadata (the only producers are those two extractors)
+and `windowsOSCPE` translates the token into NVD's dictionary form:
+`cpe:2.3:o:microsoft:windows_server_2022:10.0.20348.2322`, with a feature
+release joined by an underscore (`windows_server_2022_23h2`,
+`windows_10_22h2`, `windows_11_23h2`) exactly as NVD names those products.
+NVD bounds Windows CVEs by build number (`versionEndExcluding
+10.0.20348.2322`), which is why the full build is the version. The R2 server
+releases are the one exception: NVD files them as version `r2` of the base
+product (`windows_server_2012:r2`), where the build has no slot.
+`unknownWindows` (a build winproducts has no row for) and an empty build get
+no CPE at all — a guessed product is a false match and a wildcard version
+matches every CVE filed against the product.
+
+This is a fixed translation of data the scanner already has, deliberately
+**not** a dictionary lookup. Mapping arbitrary installed software
+(`windows/ospackages` DisplayNames like "SIMATIC WinCC" or "Microsoft SQL
+Server 2019") to CPEs needs the NVD CPE dictionary — size, upkeep and
+fuzzy-name false positives — and belongs to the platform's matching side, not
+to an offline scanner. Note that MSRC's own CSAF advisories carry no CPEs at
+all (only product names and build ranges), so the platform needs a
+name→product mapping for them regardless.
+
+Known gap: the registry extractors read the *running* system, so a mounted
+or offline Windows root yields no OS package and therefore no OS CPE; reading
+the offline `SOFTWARE` hive would close it.
+
 ## Serial numbers & document series
 
 `internal/sbom/serial.go` (user docs: `docs/serial-numbers.md`). Rescans of
