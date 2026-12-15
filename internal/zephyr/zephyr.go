@@ -4,6 +4,7 @@ package zephyr
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/url"
@@ -72,10 +73,15 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // Extract parses the manifest's projects and emits one package per module. A
 // malformed manifest yields no packages (and no error): a single bad west.yml
 // must not fail the scan.
+//
+// A file past its read bound, or a failed read, is different: it was not read,
+// so the error is returned and the plugin is recorded as failed (exit 1, SBOM
+// written) rather than passing "no projects" off as the file's content.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	specs, err := parseManifest(input.Reader)
 	if err != nil {
 		slog.Warn("west manifest not read; its projects are missing from the SBOM", "path", input.Path, "err", err)
+		err = fmt.Errorf("%s: %w", input.Path, err)
 	}
 	pkgs := make([]*extractor.Package, 0, len(specs))
 	for _, s := range specs {
@@ -86,7 +92,7 @@ func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inven
 			Location: extractor.LocationFromPath(input.Path),
 		})
 	}
-	return inventory.Inventory{Packages: pkgs}, nil
+	return inventory.Inventory{Packages: pkgs}, err
 }
 
 // pkgSpec is one resolved project: the PURL type, the (owner/repo namespaced

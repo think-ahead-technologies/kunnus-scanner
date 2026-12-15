@@ -93,6 +93,36 @@ func TestCLI_SBOM_Repo_MaxFileSize(t *testing.T) {
 	}
 }
 
+// TestCLI_SBOM_Repo_TruncatedManifestFailsThePlugin is the CRA A1-08
+// regression: a platformio.ini whose 1.1 MiB comment line ends the line scan
+// used to drop the lib_deps entry below it (hidden/Evil) with only a WARN and
+// exit 0. A truncated manifest is now a plugin failure like an over-limit
+// file: exit 1, the warning names the file, and the SBOM is still written
+// with the entries read before the cut.
+func TestCLI_SBOM_Repo_TruncatedManifestFailsThePlugin(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "platformio.ini"),
+		"[env:a]\nlib_deps = bblanchon/ArduinoJson@6.21.5\n"+
+			"; "+strings.Repeat("x", 1100<<10)+"\n"+
+			"[env:b]\nlib_deps = hidden/Evil@1.0.0\n")
+	outPath := filepath.Join(t.TempDir(), "sbom.json")
+
+	_, stderr, err := runKunnus(t, "sbom", "repo", "--output", outPath, root)
+	if code := exitCode(t, err); code != 1 {
+		t.Fatalf("exit code = %d, want 1 (a truncated manifest is a plugin failure)\nstderr:\n%s", code, stderr)
+	}
+	if !strings.Contains(stderr, "platformio.ini") || !strings.Contains(stderr, "kunnus/platformio") {
+		t.Errorf("stderr does not name the truncated file and its plugin:\n%s", stderr)
+	}
+	sbom := readSBOM(t, outPath)
+	if !strings.Contains(sbom, "ArduinoJson") {
+		t.Error("SBOM lost the lib_deps entry read before the cut")
+	}
+	if strings.Contains(sbom, "Evil") {
+		t.Error("an entry past the cut reached the SBOM; the scan did not stop where the warning says")
+	}
+}
+
 func TestCLI_SBOM_Repo_InvalidMaxFileSizeFailsBeforeScan(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), goModWithTestify)

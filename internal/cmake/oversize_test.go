@@ -1,18 +1,21 @@
-// ABOUTME: Tests that the CMake extractor logs a source file past its read bound with the path.
-// ABOUTME: Declares before the cut are still emitted; the plugin does not fail.
+// ABOUTME: Tests that the CMake extractor fails the plugin for a source file past its read bound, naming the path.
+// ABOUTME: Declares before the cut are still emitted alongside the error.
 package cmake
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/google/osv-scalibr/extractor/filesystem"
+
+	"github.com/think-ahead/kunnus-scanner/internal/safeio"
 )
 
-func TestExtract_OversizedIsLoggedAndKeepsCompleteDeclares(t *testing.T) {
+func TestExtract_OversizedFailsThePluginAndKeepsCompleteDeclares(t *testing.T) {
 	line := "# " + strings.Repeat("x", 78) + "\n"
 	src := "FetchContent_Declare(early GIT_REPOSITORY https://github.com/acme/early GIT_TAG v1)\n" +
 		strings.Repeat(line, (4<<20)/len(line)+1) +
@@ -24,8 +27,8 @@ func TestExtract_OversizedIsLoggedAndKeepsCompleteDeclares(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
 	inv, err := New().Extract(context.Background(), &filesystem.ScanInput{Path: "CMakeLists.txt", Reader: strings.NewReader(src)})
-	if err != nil {
-		t.Fatalf("Extract: err = %v, want nil (an oversized file is logged, not a plugin failure)", err)
+	if !errors.Is(err, safeio.ErrTooLarge) || !strings.Contains(err.Error(), "CMakeLists.txt") {
+		t.Fatalf("Extract: err = %v, want safeio.ErrTooLarge naming CMakeLists.txt (a partly read file is a plugin failure)", err)
 	}
 	if len(inv.Packages) != 1 || inv.Packages[0].Name != "acme/early" {
 		t.Errorf("packages = %+v, want only acme/early", inv.Packages)

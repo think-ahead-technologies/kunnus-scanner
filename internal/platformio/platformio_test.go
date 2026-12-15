@@ -228,6 +228,29 @@ func TestParseINI_TruncationIsReported(t *testing.T) {
 	}
 }
 
+// The truncation parseINI reports must reach scalibr as an error (CRA A1-08):
+// logged alone, the scan exited 0 with the lib_deps below the long line
+// silently missing. The entries read before the cut are still emitted, so the
+// SBOM keeps them while the plugin is recorded as failed.
+func TestExtract_TruncationFailsThePluginAndKeepsEarlierEntries(t *testing.T) {
+	cfg := "[env:a]\nlib_deps = bblanchon/ArduinoJson@6.21.3\n" +
+		"; " + strings.Repeat("x", maxLineBytes+1) + "\n" +
+		"[env:b]\nlib_deps = hidden/Evil@1.0.0\n"
+
+	inv, err := New().Extract(context.Background(), &filesystem.ScanInput{Path: "platformio.ini", Reader: strings.NewReader(cfg)})
+
+	if err == nil || !strings.Contains(err.Error(), "platformio.ini") {
+		t.Fatalf("Extract: err = %v, want an error naming platformio.ini (a truncated config is a plugin failure)", err)
+	}
+	var names []string
+	for _, p := range inv.Packages {
+		names = append(names, p.Name)
+	}
+	if want := []string{"bblanchon/ArduinoJson"}; !slices.Equal(names, want) {
+		t.Errorf("packages = %v, want the entries read before the cut %v", names, want)
+	}
+}
+
 // A config past maxConfigBytes must not be cut silently. The bound here falls
 // inside the last lib_deps entry: the entries from complete lines come back with
 // safeio.ErrTooLarge, and the cut entry is dropped rather than reaching the SBOM

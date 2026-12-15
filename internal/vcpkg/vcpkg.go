@@ -5,6 +5,7 @@ package vcpkg
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"path"
@@ -64,10 +65,15 @@ func (*Extractor) FileRequired(api filesystem.FileAPI) bool {
 // not emitted: scalibr's purl conversion for types it has no special handling
 // for carries only type, name and version). A malformed manifest yields no
 // packages (and no error): a single bad vcpkg.json must not fail the scan.
+//
+// A file past its read bound, or a failed read, is different: it was not read,
+// so the error is returned and the plugin is recorded as failed (exit 1, SBOM
+// written) rather than passing "no dependencies" off as the file's content.
 func (*Extractor) Extract(_ context.Context, input *filesystem.ScanInput) (inventory.Inventory, error) {
 	deps, err := parseManifest(input.Reader)
 	if err != nil {
 		slog.Warn("vcpkg manifest not read; its dependencies are missing from the SBOM", "path", input.Path, "err", err)
+		return inventory.Inventory{}, fmt.Errorf("%s: %w", input.Path, err)
 	}
 	if len(deps) == 0 {
 		return inventory.Inventory{}, nil
