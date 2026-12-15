@@ -276,7 +276,7 @@ func TestCLI_Upload_ServerErrorDoesNotLeakBodyByDefault(t *testing.T) {
 	// below. This is the safety net that keeps echoed headers / secrets out of
 	// CI logs and monitoring scrapers.
 	const sensitive = "MARKER-bearer-echo-do-not-leak"
-	srv, _ := newUploadServer(t, http.StatusUnauthorized, `{"error":"unauthorized","echo":"`+sensitive+`"}`)
+	srv, _ := newUploadServer(t, http.StatusUnauthorized, `{"type":"about:blank","title":"Unauthorized","status":401,"detail":"`+sensitive+`"}`)
 	sbom := generateSBOM(t, "--component-version", "1.0.0")
 
 	_, stderr, err := runUploadEnv(t, []string{"KUNNUS_API_KEY=k"}, "upload", "--url", srv.URL, sbom)
@@ -286,15 +286,15 @@ func TestCLI_Upload_ServerErrorDoesNotLeakBodyByDefault(t *testing.T) {
 	if strings.Contains(stderr, sensitive) {
 		t.Errorf("stderr must not contain server body at default verbosity\nstderr:\n%s", stderr)
 	}
-	if !strings.Contains(stderr, "401") || !strings.Contains(stderr, "(unauthorized)") {
-		t.Errorf("stderr should mention status and error code, got:\n%s", stderr)
+	if !strings.Contains(stderr, "401 Unauthorized") {
+		t.Errorf("stderr should mention the status, got:\n%s", stderr)
 	}
 }
 
 func TestCLI_Upload_ServerErrorShowsBodyAtInfoVerbosity(t *testing.T) {
 	// At --verbosity info the user opts in to seeing the server's response.
 	const detail = "Trustify rejected the document"
-	srv, _ := newUploadServer(t, http.StatusUnprocessableEntity, `{"error":"sbom_rejected","message":"`+detail+`"}`)
+	srv, _ := newUploadServer(t, http.StatusUnprocessableEntity, `{"type":"https://kunnus.tech/problems/sbom_rejected","title":"Unprocessable Entity","status":422,"detail":"`+detail+`"}`)
 	sbom := generateSBOM(t, "--component-version", "1.0.0")
 
 	_, stderr, err := runUploadEnv(t, []string{"KUNNUS_API_KEY=k"}, "--verbosity", "info", "upload", "--url", srv.URL, sbom)
@@ -310,7 +310,7 @@ func TestCLI_Upload_APIKeyNeverLogged(t *testing.T) {
 	// Even at debug verbosity and on failure, the key itself never reaches
 	// stdout or stderr.
 	const key = "kunnus-e2e-SECRET-api-key-0123456789"
-	srv, _ := newUploadServer(t, http.StatusForbidden, `{"error":"forbidden"}`)
+	srv, _ := newUploadServer(t, http.StatusForbidden, `{"type":"about:blank","title":"Forbidden","status":403,"detail":"Permission denied"}`)
 	sbom := generateSBOM(t, "--component-version", "1.0.0")
 
 	stdout, stderr, err := runUploadEnv(t, []string{"KUNNUS_API_KEY=" + key}, "--verbosity", "debug", "upload", "--url", srv.URL, sbom)
