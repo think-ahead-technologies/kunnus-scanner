@@ -595,6 +595,9 @@ func TestDo_ErrorCodeSurfacedWhenWellFormed(t *testing.T) {
 		{body: `{"type":"https://kunnus.tech/problems/Bearer abc.def","detail":"x"}`, wantCode: ""},
 		{body: `{"type":"https://evil.example/problems/sbom_parse_failed"}`, wantCode: ""},
 		{body: `{"type":"about:blank","error":"sbom_parse_failed"}`, wantCode: ""},
+		// error is just an extension member next to a type; its shape does not matter.
+		{body: `{"type":"https://kunnus.tech/problems/sbom_parse_failed","error":{"reason":"x"}}`, wantCode: "sbom_parse_failed"},
+		{body: `{"error":{"reason":"x"}}`, wantCode: ""},
 		// A platform from before problem details sent the code in `error`.
 		{body: `{"error":"sbom_parse_failed","message":"line 3: unexpected EOF"}`, wantCode: "sbom_parse_failed"},
 		{body: `{"error":"Bearer abc.def","message":"x"}`, wantCode: ""},

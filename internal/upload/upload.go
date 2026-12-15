@@ -393,19 +393,23 @@ var errorCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 // errorCode reads the code from the problem's `type`. A platform from before
 // problem details sent it in `error`; that is read when `type` is absent.
 func errorCode(body []byte) string {
+	// error stays raw: a problem may carry an extension member of that name
+	// in any shape, and it must not spoil a valid type.
 	var env struct {
-		Type  *string `json:"type"`
-		Error string  `json:"error"`
+		Type  *string         `json:"type"`
+		Error json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(body, &env) != nil {
 		return ""
 	}
-	code := env.Error
+	var code string
 	if env.Type != nil {
-		code, _ = strings.CutPrefix(*env.Type, problemTypeBase)
-		if code == *env.Type {
+		var ok bool
+		if code, ok = strings.CutPrefix(*env.Type, problemTypeBase); !ok {
 			return ""
 		}
+	} else if json.Unmarshal(env.Error, &code) != nil {
+		return ""
 	}
 	if !errorCodePattern.MatchString(code) {
 		return ""
