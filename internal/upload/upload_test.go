@@ -590,10 +590,16 @@ func TestDo_ErrorCodeSurfacedWhenWellFormed(t *testing.T) {
 		body     string
 		wantCode string
 	}{
+		{body: `{"type":"https://kunnus.tech/problems/sbom_parse_failed","title":"Unprocessable Entity","status":422,"detail":"line 3: unexpected EOF"}`, wantCode: "sbom_parse_failed"},
+		{body: `{"type":"about:blank","title":"Unprocessable Entity","status":422,"detail":"line 3: unexpected EOF"}`, wantCode: ""},
+		{body: `{"type":"https://kunnus.tech/problems/Bearer abc.def","detail":"x"}`, wantCode: ""},
+		{body: `{"type":"https://evil.example/problems/sbom_parse_failed"}`, wantCode: ""},
+		{body: `{"type":"about:blank","error":"sbom_parse_failed"}`, wantCode: ""},
+		// A platform from before problem details sent the code in `error`.
 		{body: `{"error":"sbom_parse_failed","message":"line 3: unexpected EOF"}`, wantCode: "sbom_parse_failed"},
 		{body: `{"error":"Bearer abc.def","message":"x"}`, wantCode: ""},
 		{body: `<html>bad gateway</html>`, wantCode: ""},
-		{body: `{"error":"` + strings.Repeat("a", 100) + `"}`, wantCode: ""},
+		{body: `{"type":"https://kunnus.tech/problems/` + strings.Repeat("a", 100) + `"}`, wantCode: ""},
 	}
 	for _, tt := range tests {
 		srv, _ := newCaptureServer(t, http.StatusUnprocessableEntity, tt.body)

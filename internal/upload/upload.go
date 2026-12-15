@@ -380,17 +380,35 @@ func newUploadRequest(ctx context.Context, url, apiKey, filename string, data []
 	return req, nil
 }
 
+// problemTypeBase is where the platform's problem codes live: an error body
+// is RFC 9457 problem details, and a coded problem's `type` is this base plus
+// the code. Any other type (about:blank) carries no code.
+const problemTypeBase = "https://kunnus.tech/problems/"
+
 // errorCodePattern matches the backend's error codes (bad_request,
-// sbom_parse_failed, trustify_unavailable, …). Anything else in the `error`
-// field is treated as free text and dropped.
+// sbom_parse_failed, trustify_unavailable, …). Anything else is treated as
+// free text and dropped.
 var errorCodePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
+// errorCode reads the code from the problem's `type`. A platform from before
+// problem details sent it in `error`; that is read when `type` is absent.
 func errorCode(body []byte) string {
 	var env struct {
-		Error string `json:"error"`
+		Type  *string `json:"type"`
+		Error string  `json:"error"`
 	}
-	if json.Unmarshal(body, &env) != nil || !errorCodePattern.MatchString(env.Error) {
+	if json.Unmarshal(body, &env) != nil {
 		return ""
 	}
-	return env.Error
+	code := env.Error
+	if env.Type != nil {
+		code, _ = strings.CutPrefix(*env.Type, problemTypeBase)
+		if code == *env.Type {
+			return ""
+		}
+	}
+	if !errorCodePattern.MatchString(code) {
+		return ""
+	}
+	return code
 }

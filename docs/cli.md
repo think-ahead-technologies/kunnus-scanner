@@ -268,7 +268,10 @@ http. The response body read is capped at 1 MiB.
 
 On an error status, stderr carries the HTTP status and the platform's error
 code when it sends one (e.g. `upload failed: 422 Unprocessable Entity
-(sbom_parse_failed)`). The response body itself is logged at `info` level
+(sbom_parse_failed)`). The platform answers errors as RFC 9457 problem
+details; the code is the last segment of the problem's `type`
+(`https://kunnus.tech/problems/sbom_parse_failed`), and a problem of type
+`about:blank` has none. The response body itself is logged at `info` level
 rather than printed — re-run with `--verbosity info` to see it. kunnus never
 logs the configured API key itself, but at `info`/`debug` verbosity the
 diagnostic output includes server response bodies, which can contain
