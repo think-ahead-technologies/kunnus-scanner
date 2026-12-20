@@ -227,8 +227,8 @@ func writeFile(t *testing.T, path, data string) {
 
 func TestParseManifest_MergeKeyInDependencyDoesNotPanic(t *testing.T) {
 	// A mapping-form dependency is decoded from its sub-node, the step where
-	// yaml.v3 v3.0.1 resolves merge keys and panics on a crafted one. The
-	// entry is dropped; its well-formed sibling survives.
+	// merge keys are resolved (and where gopkg.in/yaml.v3 v3.0.1 panics on a
+	// crafted one). The entry is dropped; its well-formed sibling survives.
 	yml := "dependencies:\n" +
 		"  espressif/mdns: \"^1.0.3\"\n" +
 		"  evil:\n" +

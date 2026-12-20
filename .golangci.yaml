@@ -32,14 +32,17 @@ linters:
           msg: "use safeio.LimitReader / safeio.ReadAll: an oversized input must be a *safeio.TooLargeError, never a silently truncated prefix"
     depguard:
       rules:
-        # yaml.v3 v3.0.1 panics on crafted merge keys and upstream is archived;
-        # internal/yamlx is the one package that may import it, and its
-        # Unmarshal/DecodeNode turn that panic into an error.
+        # internal/yamlx is the one package that may import a YAML decoder: its
+        # Unmarshal/DecodeNode turn any decoder panic into an error. The
+        # archived gopkg.in/yaml.v3 (panics on crafted merge keys) stays in the
+        # module graph through dependencies, so it is banned by name too.
         yaml:
           files: ["$all", "!**/internal/yamlx/*.go"]
           deny:
             - pkg: gopkg.in/yaml.v3
-              desc: "use internal/yamlx: yaml.v3 panics on crafted merge keys"
+              desc: "use internal/yamlx: archived, panics on crafted merge keys"
+            - pkg: go.yaml.in/yaml
+              desc: "use internal/yamlx: every YAML read goes through its panic guard"
   exclusions:
     rules:
       # binclass scans a documented prefix of each binary (and records the
