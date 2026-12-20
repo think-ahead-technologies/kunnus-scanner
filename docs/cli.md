@@ -153,10 +153,9 @@ pseudo-filesystems.
 The root component of the SBOM is the operating system. On Linux it is named
 and versioned from the root's `etc/os-release` (`ID` and `VERSION_ID`, e.g.
 `debian` / `12.5`); a root without one (bare extracted firmware) falls back to
-the directory's name — no distro version is detected, so the emitted root
-version is backfilled with the kunnus build version and marked
-`kunnus:version-backfilled=true` (an explicit `--component-version` is used
-as-is, without the marker).
+the directory's name — no distro version is detected, so the root carries no
+version and is marked `kunnus:unknown:version=true` (an explicit
+`--component-version` is used as-is, without the marker).
 
 The Windows registry and DISM extractors (`windows/ospackages`,
 `windows/regosversion`, `windows/regpatchlevel`, `windows/dismpatch`) query the

@@ -17,11 +17,18 @@ const unknownMarkerPrefix = "kunnus:unknown:"
 // It runs last in the encode pipeline so it sees the final state of every
 // enrichment stage.
 //
-// Only enumerated components are swept. The root component is the author's own
-// product — its name/version come from the operator's flags and its producer
-// is the operator, so scanner-side unknown markers would be noise there.
+// The root component is the author's own product: its producer is the
+// operator and it carries no hashes or licence of its own, so only its version
+// is checked — the one field kunnus leaves empty when neither the operator
+// (--component-version) nor the mode states it.
 func markUnknownInfoCDX(cdxBom *cyclonedx.BOM) {
-	if cdxBom == nil || cdxBom.Components == nil {
+	if cdxBom == nil {
+		return
+	}
+	if cdxBom.Metadata != nil && cdxBom.Metadata.Component != nil && cdxBom.Metadata.Component.Version == "" {
+		addUnknownMarker(cdxBom.Metadata.Component, "version")
+	}
+	if cdxBom.Components == nil {
 		return
 	}
 	comps := *cdxBom.Components

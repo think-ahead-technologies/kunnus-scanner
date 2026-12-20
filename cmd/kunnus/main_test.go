@@ -265,6 +265,28 @@ func TestCLI_SBOM_Repo_SerialNumberSeries(t *testing.T) {
 	if v, _ := anonA["version"].(float64); v != 1 {
 		t.Errorf("no-identity version = %v, want 1", anonA["version"])
 	}
+
+	// Without --component-version the root's version is unknown: left empty
+	// and marked, never filled with the scanner's own version.
+	anonMeta, _ := anonA["metadata"].(map[string]any)
+	anonComp, _ := anonMeta["component"].(map[string]any)
+	if v, ok := anonComp["version"]; ok {
+		t.Errorf("metadata.component.version = %v, want absent", v)
+	}
+	props, _ := anonComp["properties"].([]any)
+	var markedUnknown bool
+	for _, p := range props {
+		prop, _ := p.(map[string]any)
+		switch prop["name"] {
+		case "kunnus:unknown:version":
+			markedUnknown = prop["value"] == "true"
+		case "kunnus:version-backfilled":
+			t.Errorf("root carries kunnus:version-backfilled=%v", prop["value"])
+		}
+	}
+	if !markedUnknown {
+		t.Errorf("root lacks kunnus:unknown:version=true; properties: %v", props)
+	}
 }
 
 func TestCLI_SBOM_Repo_InvalidSerialFailsBeforeScan(t *testing.T) {
