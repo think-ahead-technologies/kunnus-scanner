@@ -2,9 +2,9 @@
 
 ## Project context
 
-This is the v2 rewrite. The v1 fork (`../kunnus-scanner/`) is osv-scanner with a
-`cmd/kunnus/` subcommand bolted on; ~300 files of inherited surface for ~2000 LoC
-of actual kunnus logic, plus flaky tests for features we never ship.
+This is the v2 rewrite. v1 was an osv-scanner fork with a `cmd/kunnus/`
+subcommand bolted on; ~300 files of inherited surface for ~2000 LoC of actual
+kunnus logic, plus flaky tests for features we never ship.
 
 v2 depends on **osv-scalibr** directly. We bring our own CLI shell and SBOM
 encoder; the scanner library does the extraction work.
@@ -131,10 +131,9 @@ needs core-owned types, which is the domain model below.
 ## Encoder inputs (why `sbom.Options`, not `scan.Result`)
 
 `sbom.Encode` takes one `Options` struct carrying the scalibr
-`inventory.Inventory` directly, rather than the `*scan.Result` it used to take
-as the first of eleven positional arguments. The encoder is an output adapter:
-having it import `internal/scan` made one adapter depend on another purely to
-reach a single field. Two ambient dependencies are ports on the same struct —
+`inventory.Inventory` directly, not a `*scan.Result`. The encoder is an output
+adapter: importing `internal/scan` would make one adapter depend on another
+purely to reach a single field. Two ambient dependencies are ports on the same struct —
 `Options.Now` (the metadata stage's clock) and `Options.NewSerial` (the source
 for an identity-less document's serial). Both default to the real thing when
 nil, so a caller that ignores them gets the previous behaviour, and a test that
@@ -315,7 +314,7 @@ Python's declaring extractors are `python/requirements` over any
 of every pyproject.toml package back into declared-range packages. Both report
 a constraint's floor as the version (`>=1.9.0` → `1.9.0`) or no version at all
 for a bare requirement, so both are manifests under the same rule.
-`python/pyprojecttoml` itself no longer emits `[project.dependencies]` as
+`python/pyprojecttoml` itself does not emit `[project.dependencies]` as
 packages: upstream reports the project named in `[project]` as a single package
 carrying the declared ranges in its `Metadata`. That self-component duplicates
 the SBOM root, so `sbom.suppressManifestSelfComponents` (an encode stage right
@@ -327,7 +326,7 @@ detection marker and a manifest name in `declaredRule`. On the resolved side
 lockfile like the others, so it both supersedes declarations in its own
 directory and contributes wheel digests through `HashParsers`.
 
-scalibr now stamps every npm purl with a scalibr-specific `?source=...`
+scalibr stamps every npm purl with a scalibr-specific `?source=...`
 qualifier (not a purl-spec key). `sbom.normalizePURL` strips it for npm purls,
 so lockfile-mined hashes and dependency edges (keyed by the plain purl) still
 bind and the component identity stays stable across SBOM series.
@@ -535,9 +534,9 @@ Known wart: scalibr's kernel extractors set no `PURLType`. For *modules*,
 Identifiers) — `pkg:generic/intel_oaktrail@0.4ac1` — and flows through the
 purl-keyed sbom stages like any other component; the fill only touches empty
 types, so it becomes a no-op if upstream ever stamps its own. Modules are
-excluded from the CPE stage's PURL heuristic (`isKernelModule`): an in-tree
-module has no NVD identity, so inventing `a:<module>:<module>` would be
-wrong. The kernel *image* stays purl-less ("Linux Kernel" makes a poor purl
+excluded from the CPE stage's PURL heuristic (`injectCPEsCDX` skips packages
+carrying kernel-module metadata): an in-tree module has no NVD identity, so
+inventing `a:<module>:<module>` would be wrong. The kernel *image* stays purl-less ("Linux Kernel" makes a poor purl
 name) and lands as a name/version component. It does get a CPE despite the
 missing purl: `injectCPEsCDX` recognises the vmlinuz metadata and synthesises
 the NVD dictionary form `cpe:2.3:o:linux:linux_kernel:<upstream release>`,
@@ -844,10 +843,8 @@ discarded it. The nightly caches `GOCACHE/fuzz`, so each sweep resumes from a
 corpus that has been growing, and `make fuzz-sweep` runs every target rather
 than stopping at the first failure, so one crasher cannot hide the rest.
 
-`FUZZ_TARGETS` in the `Makefile` is hand-maintained and had fallen 14 targets
-behind — every recently-added embedded parser (arduino, cmsis, espidf,
-gitsubmodule, platformio, vcpkg, zephyr, cmakedecl, chisel) was never actively
-fuzzed. `cmd/kunnus/fuzztargets_test.go` is the drift guard: it fails when a
+`FUZZ_TARGETS` in the `Makefile` is hand-maintained, so a new fuzz target is
+easy to forget. `cmd/kunnus/fuzztargets_test.go` is the drift guard: it fails when a
 `func Fuzz*` in the tree is missing from the list, or when the list names one
 that no longer exists.
 
