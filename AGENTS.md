@@ -707,7 +707,8 @@ for new code, all enforced in review:
 - **Reads** of files kunnus opens itself use `safeio`: `safeio.Open`/`ReadFile`
   (regular files only; symlinks resolved inside the scan root, so an absolute
   link in a mounted rootfs means the rootfs's file, not the host's) and an
-  explicit bound (`safeio.MaxManifestBytes`, `MaxPackageDBBytes`) whose excess
+  explicit bound (`safeio.MaxManifestBytes`, `MaxPackageDBBytes`; every limit
+  is listed with its reason in `internal/safeio/doc.go`) whose excess
   is a `*safeio.TooLargeError`, never a silent `io.LimitReader` truncation
   (golangci-lint's forbidigo rejects `io.LimitReader` outside `binclass` and
   `upload`). An extractor that hits the bound logs a WARN naming the path and
