@@ -17,6 +17,7 @@ linters:
     - unconvert
     - unparam
     - forbidigo
+    - depguard
   settings:
     revive:
       rules:
@@ -29,6 +30,16 @@ linters:
         # cut-off file from a complete one and parses the prefix silently.
         - pattern: ^io\.LimitReader$
           msg: "use safeio.LimitReader / safeio.ReadAll: an oversized input must be a *safeio.TooLargeError, never a silently truncated prefix"
+    depguard:
+      rules:
+        # yaml.v3 v3.0.1 panics on crafted merge keys and upstream is archived;
+        # internal/yamlx is the one package that may import it, and its
+        # Unmarshal/DecodeNode turn that panic into an error.
+        yaml:
+          files: ["$all", "!**/internal/yamlx/*.go"]
+          deny:
+            - pkg: gopkg.in/yaml.v3
+              desc: "use internal/yamlx: yaml.v3 panics on crafted merge keys"
   exclusions:
     rules:
       # binclass scans a documented prefix of each binary (and records the

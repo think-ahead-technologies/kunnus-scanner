@@ -679,7 +679,10 @@ untrusted input"). Rules
 for new code, all enforced in review:
 
 - **YAML** goes through `yamlx.Unmarshal`, never `yaml.Unmarshal` directly:
-  gopkg.in/yaml.v3 v3.0.1 panics on crafted merge keys and is archived.
+  gopkg.in/yaml.v3 v3.0.1 panics on crafted merge keys and is archived. A
+  value whose shape varies decodes into `yamlx.Node` and then through
+  `yamlx.DecodeNode` — `Node.Decode` resolves merge keys and carries the same
+  panic. golangci-lint's depguard rejects a yaml.v3 import outside `yamlx`.
 - **Scan roots** are a `safeio.RootFS` (`safeio.OpenRoot`), never
   `scalibrfs.DirFS`/`os.DirFS`: `mode/repo` and `mode/os` hand it to scalibr as
   `ScanRoots[0].FS` and to their own readers. Links resolve inside the root as a
