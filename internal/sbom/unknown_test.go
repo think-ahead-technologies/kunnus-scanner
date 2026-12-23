@@ -79,12 +79,30 @@ func TestMarkUnknownInfo_EmptySlicesCountAsUnknown(t *testing.T) {
 	}
 }
 
-func TestMarkUnknownInfo_RootComponentLeftAlone(t *testing.T) {
-	// The root component is the author's own product: its identity is the
-	// author's statement (via flags), not scanner-derived, so it is never
-	// marked unknown-provenance by the sweep.
+func TestMarkUnknownInfo_RootComponentVersionOnly(t *testing.T) {
+	// The root component is the author's own product: its producer is the
+	// operator and it is no package with hashes or a licence of its own, so
+	// those markers would be noise. Its version is different — the scanner
+	// cannot know it and leaves it empty, so the omission is stated.
 	bomDoc := &cyclonedx.BOM{
 		Metadata:   &cyclonedx.Metadata{Component: &cyclonedx.Component{Name: "my-product"}},
+		Components: &[]cyclonedx.Component{},
+	}
+	markUnknownInfoCDX(bomDoc)
+	root := *bomDoc.Metadata.Component
+	if v, ok := propValue(root, "kunnus:unknown:version"); !ok || v != "true" {
+		t.Errorf("root kunnus:unknown:version = %q,%v; want \"true\",true", v, ok)
+	}
+	for _, field := range []string{"producer", "hash", "license"} {
+		if _, ok := propValue(root, "kunnus:unknown:"+field); ok {
+			t.Errorf("root gained kunnus:unknown:%s", field)
+		}
+	}
+}
+
+func TestMarkUnknownInfo_RootComponentWithVersionLeftAlone(t *testing.T) {
+	bomDoc := &cyclonedx.BOM{
+		Metadata:   &cyclonedx.Metadata{Component: &cyclonedx.Component{Name: "my-product", Version: "1.2.3"}},
 		Components: &[]cyclonedx.Component{},
 	}
 	markUnknownInfoCDX(bomDoc)

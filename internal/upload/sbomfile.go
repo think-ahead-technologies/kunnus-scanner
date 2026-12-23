@@ -25,11 +25,11 @@ const (
 // be anything the user pointed at by mistake.
 var ErrNotSBOM = errors.New("not a CycloneDX or SPDX JSON SBOM")
 
-// backfilledVersionProp is the root-component property `kunnus sbom` sets
-// when it backfills metadata.component.version with its own build version
-// (run without --component-version). It is the provenance record: the
-// version alone cannot tell a backfill from a deliberate version that happens
-// to equal the scanner's.
+// backfilledVersionProp is the root-component property that SBOMs written by
+// kunnus up to v1.3.2 carry when their metadata.component.version is the
+// generating build's own version (no --component-version was given). Such files are still uploaded, so the
+// property is still read: the version alone cannot tell a backfill from a
+// deliberate version that happens to equal the scanner's.
 const backfilledVersionProp = "kunnus:version-backfilled"
 
 // Info is what the pre-upload check learned about an SBOM.
@@ -39,11 +39,10 @@ type Info struct {
 	// when the document does not state one.
 	Version string
 	// PlaceholderVersion is set (and Version left empty) when the root
-	// component's version is only the generating kunnus build's own version:
-	// `kunnus sbom` fills that in when run without --component-version and
-	// marks it with the kunnus:version-backfilled property, so it says
-	// nothing about the scanned component and must not be used to file the
-	// SBOM on the platform.
+	// component's version is only the generating kunnus build's own version,
+	// marked with the kunnus:version-backfilled property (see
+	// backfilledVersionProp). It says nothing about the scanned component and
+	// must not be used to file the SBOM on the platform.
 	PlaceholderVersion string
 }
 

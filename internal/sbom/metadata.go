@@ -129,7 +129,7 @@ func backfillScalibrToolVersion(cdxBom *cyclonedx.BOM, scalibrVersion string) {
 	}
 }
 
-// enrichRootComponent backfills the BSI-required fields on the SBOM's root
+// enrichRootComponent fills the BSI-required fields on the SBOM's root
 // component (metadata.component), which scalibr creates as a sparse stub.
 // It has no extractor metadata so the regular enrichCDXComponents loop skips
 // it — we set conservative defaults here instead.
@@ -137,14 +137,10 @@ func enrichRootComponent(c *cyclonedx.Component) {
 	if c == nil {
 		return
 	}
-	if c.Version == "" {
-		// Use the kunnus version as a date-of-creation proxy: BSI accepts any
-		// stable identifier for the version field. Record that the value is a
-		// backfill, not the product's version, so consumers (upload) can tell
-		// the two apart even when they happen to be equal.
-		c.Version = version.Version
-		applyBSIProps(c, map[string]string{backfilledVersionProp: "true"})
-	}
+	// The version is deliberately not defaulted: only the operator
+	// (--component-version) or the mode (a distro or image tag) knows it, and
+	// any filler would be a false statement about the product. An empty
+	// version gets its kunnus:unknown:version marker in markUnknownInfoCDX.
 	if c.Supplier == nil {
 		c.Supplier = &cyclonedx.OrganizationalEntity{
 			Name: creatorName,

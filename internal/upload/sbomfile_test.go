@@ -45,9 +45,9 @@ func TestInspect_RealFixtures(t *testing.T) {
 }
 
 func TestInspect_KunnusPlaceholderVersionIsNotUsed(t *testing.T) {
-	// `kunnus sbom` run without --component-version backfills the root
-	// component's version with its own build version (BSI wants the field
-	// set) and marks it with the kunnus:version-backfilled property. That
+	// SBOMs from kunnus up to v1.3.2, generated without --component-version,
+	// carry the build's own version as the root component's version, marked
+	// with the kunnus:version-backfilled property. That
 	// value describes the scanner, not the product; filing the SBOM under
 	// it would put it on the wrong release.
 	data, err := os.ReadFile(filepath.Join("testdata", "kunnus-no-version.cdx.json"))

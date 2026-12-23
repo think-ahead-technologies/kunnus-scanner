@@ -667,8 +667,12 @@ stage: it sweeps the final component list and stamps `kunnus:unknown:producer`
 / `version` / `hash` / `license` properties (documented in
 `docs/sbom-properties.md`) wherever a field is still absent, so omission is a
 statement, not an accident. Last is load-bearing ([enforced]): every stage
-that can still fill one of those fields must have run. The root component is
-exempt — its identity is the operator's own statement via flags. kunnus never
+that can still fill one of those fields must have run. The root component
+gets only `kunnus:unknown:version`: its version is left empty unless
+`--component-version` or the mode (distro, image tag) states it — never
+defaulted to the scanner's own version, which would be a false statement about
+the product. Its producer is the operator and it has no hashes or licence of
+its own, so the other markers do not apply. kunnus never
 withholds data, so a marker always means unknown, never redacted.
 
 ## Untrusted input

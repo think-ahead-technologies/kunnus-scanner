@@ -64,18 +64,18 @@ Notes:
   build command can contain commas (breaking the comma-joined form) and is
   recoverable from the image config via the layer's DiffID.
 
-## `kunnus:version-backfilled` — root-component version provenance
+## `kunnus:version-backfilled` — legacy root-component version provenance
 
-Present **only on the SBOM's root component** (`metadata.component`), for
-**all scan modes**, and only when `kunnus sbom` was run **without**
-`--component-version` (or `KUNNUS_COMPONENT_VERSION`). In that case BSI
-TR-03183-2 still requires the version field to be set, so kunnus fills it
-with its own build version — a value that describes the scanner, not the
-scanned product. The property records that provenance explicitly:
+No longer emitted. SBOMs written by kunnus up to v1.3.2 without
+`--component-version` carry the generating kunnus build's own version as
+`metadata.component.version`, marked with this property on the root component.
+Current builds leave the version empty and mark it `kunnus:unknown:version`
+instead (see below). `kunnus upload` still reads the property, so such an older
+file is never filed under the scanner's version:
 
 | Key | Value | Meaning |
 |---|---|---|
-| `kunnus:version-backfilled` | `true` | `metadata.component.version` is the generating kunnus build's own version, not the product's. Consumers (e.g. `kunnus upload`) must not file the SBOM under it. Absent when the version was stated explicitly — even if it happens to equal the scanner version. |
+| `kunnus:version-backfilled` | `true` | `metadata.component.version` is the generating kunnus build's own version, not the product's. Consumers (e.g. `kunnus upload`) must not file the SBOM under it. |
 
 ## `kunnus:vendored:*` — vendored C/C++ source attribution
 
@@ -94,8 +94,14 @@ minimum-element field. CISA's *Explicitly Identifying Unknown Information*
 practice requires an SBOM author to state that a value is unknown rather than
 silently omit it; these markers are that statement. kunnus withholds nothing,
 so every marker means "unknown to the SBOM author", never "known but
-redacted". The root component is never marked: its identity comes from the
-operator's flags, not from scanner derivation.
+redacted".
+
+The root component (`metadata.component`) carries at most one marker,
+`kunnus:unknown:version`: its version is left empty when neither
+`--component-version` (`KUNNUS_COMPONENT_VERSION`) nor the scan mode (a distro
+`VERSION_ID`, an image tag) states it — kunnus never fills in a guess. Its
+producer is the operator and it has no hashes or licence of its own, so the
+other markers do not apply to it.
 
 | Key | Value | Meaning |
 |---|---|---|

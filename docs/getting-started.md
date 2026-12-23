@@ -110,10 +110,10 @@ assemblies on Windows — and surfaces non-packaged binaries, software compiled
 straight onto the image that no package manager knows about. The SBOM's root
 component is the OS itself, named and versioned from `etc/os-release` on Linux;
 a root without `etc/os-release` (or without an `ID` in it) falls back to the
-directory's name — no distro version is detected there, so the emitted root
-version is backfilled with the kunnus build version and marked
-`kunnus:version-backfilled=true` (an explicit `--component-version` is used
-as-is, without the marker); the SBOM does not identify the distro.
+directory's name — no distro version is detected there, so the root carries no
+version and is marked `kunnus:unknown:version=true` (an explicit
+`--component-version` is used as-is, without the marker); the SBOM does not
+identify the distro.
 
 #### Mounting a firmware image
 
