@@ -224,3 +224,20 @@ func writeFile(t *testing.T, path, data string) {
 		t.Fatal(err)
 	}
 }
+
+func TestParseManifest_MergeKeyInDependencyDoesNotPanic(t *testing.T) {
+	// A mapping-form dependency is decoded from its sub-node, the step where
+	// merge keys are resolved (and where gopkg.in/yaml.v3 v3.0.1 panics on a
+	// crafted one). The entry is dropped; its well-formed sibling survives.
+	yml := "dependencies:\n" +
+		"  espressif/mdns: \"^1.0.3\"\n" +
+		"  evil:\n" +
+		"    << :\n     <<:\n    ? </(:on:!  << : 4B\n    /< : 4B\n"
+	specs, err := parseManifest(strings.NewReader(yml))
+	if err != nil {
+		t.Fatalf("parseManifest: %v", err)
+	}
+	if len(specs) != 1 || specs[0].name != "espressif/mdns" {
+		t.Errorf("specs = %+v, want only espressif/mdns", specs)
+	}
+}

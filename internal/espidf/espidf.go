@@ -12,8 +12,6 @@ import (
 	"path"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/google/osv-scalibr/extractor"
 	"github.com/google/osv-scalibr/extractor/filesystem"
 	"github.com/google/osv-scalibr/inventory"
@@ -173,7 +171,7 @@ func parseLock(r io.Reader) ([]pkgSpec, error) {
 // dependency value is either a scalar constraint or a mapping, so entries
 // decode via yaml.Node.
 type espidfManifest struct {
-	Dependencies map[string]yaml.Node `yaml:"dependencies"`
+	Dependencies map[string]yamlx.Node `yaml:"dependencies"`
 }
 
 // manifestDep is the mapping form of a dependency entry.
@@ -208,10 +206,10 @@ func parseManifest(r io.Reader) ([]pkgSpec, error) {
 		}
 		var dep manifestDep
 		switch node.Kind {
-		case yaml.ScalarNode:
+		case yamlx.ScalarNode:
 			dep.Version = node.Value
-		case yaml.MappingNode:
-			if err := node.Decode(&dep); err != nil {
+		case yamlx.MappingNode:
+			if err := yamlx.DecodeNode(&node, &dep); err != nil {
 				continue
 			}
 		default:

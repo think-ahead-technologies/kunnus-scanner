@@ -93,7 +93,7 @@ encoder; the scanner library does the extraction work.
 | `debiancopyright` | offline licence enricher: DEP-5 / common-licenses / classifier over `usr/share/doc/<pkg>/copyright` | CycloneDX, modes, CLI, ecosystem registry |
 | `hashes` | shared `hashes.Map`/`Hash` types every hash-evidence source produces | scalibr, modes, CLI, encoding |
 | `guard` | turning a recovered panic into an error that never echoes input bytes | everything else |
-| `yamlx` | the panic-safe `Unmarshal` every kunnus YAML read goes through (yaml.v3) | everything else |
+| `yamlx` | the panic-safe `Unmarshal`/`DecodeNode` every kunnus YAML read goes through (go.yaml.in/yaml/v3) | everything else |
 | `safeio` | size-bounded reads, bounded zstd decoding, root-confined regular-file opens over `fs.FS`, the confined scan-root filesystem (`RootFS`) | scalibr, modes, CLI, encoding |
 | `apkchecksum` | recovers apk pull-checksums scalibr's apk extractor drops → `hashes.Map` | modes, CLI, encoding |
 | `vendored` | vendored C/C++ library-directory detection over an `fs.FS` + per-file digests → `pkg:generic` components | scalibr, modes, CLI, encoding, the host filesystem |
@@ -677,8 +677,13 @@ Every scanned byte is attacker-controllable (docs/cli.md "Robustness against
 untrusted input"). Rules
 for new code, all enforced in review:
 
-- **YAML** goes through `yamlx.Unmarshal`, never `yaml.Unmarshal` directly:
-  gopkg.in/yaml.v3 v3.0.1 panics on crafted merge keys and is archived.
+- **YAML** goes through `yamlx.Unmarshal`, never a decoder directly. `yamlx`
+  wraps go.yaml.in/yaml/v3, the YAML organization's maintained fork of the
+  archived gopkg.in/yaml.v3 (which panics on crafted merge keys), and guards
+  it against any decoder panic still unfound. A
+  value whose shape varies decodes into `yamlx.Node` and then through
+  `yamlx.DecodeNode` — `Node.Decode` resolves merge keys and carries the same
+  panic. golangci-lint's depguard rejects either YAML module outside `yamlx`.
 - **Scan roots** are a `safeio.RootFS` (`safeio.OpenRoot`), never
   `scalibrfs.DirFS`/`os.DirFS`: `mode/repo` and `mode/os` hand it to scalibr as
   `ScanRoots[0].FS` and to their own readers. Links resolve inside the root as a
@@ -703,7 +708,8 @@ for new code, all enforced in review:
 - **Reads** of files kunnus opens itself use `safeio`: `safeio.Open`/`ReadFile`
   (regular files only; symlinks resolved inside the scan root, so an absolute
   link in a mounted rootfs means the rootfs's file, not the host's) and an
-  explicit bound (`safeio.MaxManifestBytes`, `MaxPackageDBBytes`) whose excess
+  explicit bound (`safeio.MaxManifestBytes`, `MaxPackageDBBytes`; every limit
+  is listed with its reason in `internal/safeio/doc.go`) whose excess
   is a `*safeio.TooLargeError`, never a silent `io.LimitReader` truncation
   (golangci-lint's forbidigo rejects `io.LimitReader` outside `binclass` and
   `upload`). An extractor that hits the bound logs a WARN naming the path and
