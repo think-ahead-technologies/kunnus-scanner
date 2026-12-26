@@ -40,7 +40,7 @@ jobs:
           # Release build: don't restore a potentially-poisoned module/build
           # cache into a published artifact.
           cache: false
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: homebrew-token
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
@@ -50,7 +50,7 @@ jobs:
           # Scope the minted token to only what the tap push needs, instead of
           # inheriting all of the app installation's permissions.
           permission-contents: write
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: scoop-token
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
